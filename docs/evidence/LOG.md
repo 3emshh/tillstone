@@ -46,3 +46,8 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - `docker compose -f demo/docker-compose.yml up -d --build` builds the plugin the way Plugin Builder does and runs it inside the official `btcpayserver/btcpayserver:2.5.1` image with Postgres.
 - The test helper runs in a container too, so a judge needs only Docker: `docker compose -f demo/docker-compose.yml run --rm testpayer new-account <name>` and `... pay <from> <to> <amount> <memo> [XLM|USDC]`.
 - Test from a clean start with new testnet accounts: a 5 XLM invoice was paid in transaction `819403e4a5129f30bc9ec87696609911597e06c1e5b3a5fb028d0a50da68741e` and marked Settled.
+
+### 2026-12-19: pay with another asset (path payments)
+
+- The listener now also reads path payments (`path_payment_strict_receive` and `path_payment_strict_send`), which Horizon includes in an account's payments. The store is credited with what it received; what the customer sent is stored with the payment and written to the log.
+- Test: a 1 USD invoice was paid with USDC that the customer bought with XLM in the same transaction, `2219b69af02652800208d5bd5fc8a5e019d8e62fbe51ac1d374a893f081267f8` (customer sent 0.4516597 XLM, store received 1.0000000 USDC). BTCPay marked it Settled.

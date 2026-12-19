@@ -22,8 +22,8 @@ public class StellarListenerState
     public Dictionary<string, string> Cursors { get; set; } = new();
 }
 
-// Testnet only for now. Polls Horizon for payments to each store address that has open
-// invoices, matches them to an invoice through the memo, and records them in BTCPay.
+// Testnet only for now. Polls Horizon for payments to each store address (plain payments and
+// path payments), matches them to an invoice through the memo and asset, and records them in BTCPay.
 public class StellarListener(
     ISettingsRepository settingsRepository,
     InvoiceRepository invoiceRepository,
@@ -35,6 +35,11 @@ public class StellarListener(
     public const string HorizonUrl = "https://horizon-testnet.stellar.org";
     private const string StateKey = "Tillstone.StellarListenerState";
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+
+    // A payment to the store as the listener sees it, whatever the Stellar operation type.
+    // PaidWith is set only for path payments.
+    private sealed record IncomingPayment(OperationResponse Operation, string From, string To,
+        string AssetType, string AssetCode, string AssetIssuer, string Amount, string PaidWith);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -125,11 +130,12 @@ public class StellarListener(
         foreach (var record in records)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (record is PaymentOperationResponse payment)
+            var incoming = ToIncoming(record);
+            if (incoming != null)
             {
-                var asset = StellarAsset.All.FirstOrDefault(a => Matches(a, payment));
+                var asset = StellarAsset.All.FirstOrDefault(a => Matches(a, incoming));
                 if (asset != null)
-                    await HandlePayment(asset, address, payment);
+                    await HandlePayment(asset, address, incoming);
             }
             lastCursor = record.PagingToken;
         }
@@ -137,30 +143,31 @@ public class StellarListener(
         return lastCursor;
     }
 
-    private async Task HandlePayment(StellarAsset asset, string address, PaymentOperationResponse payment)
+    private async Task HandlePayment(StellarAsset asset, string address, IncomingPayment incoming)
     {
-        if (payment.To != address || !payment.TransactionSuccessful)
+        var operation = incoming.Operation;
+        if (incoming.To != address || !operation.TransactionSuccessful)
             return;
-        if (!Matches(asset, payment))
+        if (!Matches(asset, incoming))
             return;
 
-        var transaction = payment.Transaction;
+        var transaction = operation.Transaction;
         if (transaction is null)
             return;
         if (transaction.MemoType == "none")
         {
-            LogUnmatched(asset, address, payment, "no memo");
+            LogUnmatched(asset, address, incoming, "no memo");
             return;
         }
         if (transaction.MemoType != "text" && transaction.MemoType != "id")
         {
-            LogUnmatched(asset, address, payment, $"memo type {transaction.MemoType}");
+            LogUnmatched(asset, address, incoming, $"memo type {transaction.MemoType}");
             return;
         }
         var memo = (transaction.MemoValue ?? "").Trim();
         if (memo.Length == 0)
         {
-            LogUnmatched(asset, address, payment, "no memo");
+            LogUnmatched(asset, address, incoming, "no memo");
             return;
         }
 
@@ -168,46 +175,71 @@ public class StellarListener(
         var invoice = await invoiceRepository.GetInvoiceFromAddress(pmi, memo);
         if (invoice is null)
         {
-            LogUnmatched(asset, address, payment, $"memo {memo} matches no invoice");
+            LogUnmatched(asset, address, incoming, $"memo {memo} matches no invoice");
             return;
         }
         var prompt = invoice.GetPaymentPrompt(pmi);
         if (prompt is null || prompt.Destination != address)
         {
-            LogUnmatched(asset, address, payment, $"memo {memo} belongs to invoice {invoice.Id}, which expects another address or asset");
+            LogUnmatched(asset, address, incoming, $"memo {memo} belongs to invoice {invoice.Id}, which expects another address or asset");
             return;
         }
 
         var handler = handlers[pmi];
-        var amount = decimal.Parse(payment.Amount, NumberStyles.Number, CultureInfo.InvariantCulture);
-        var details = new StellarPaymentData { TransactionHash = payment.TransactionHash, From = payment.From };
+        var amount = decimal.Parse(incoming.Amount, NumberStyles.Number, CultureInfo.InvariantCulture);
+        var details = new StellarPaymentData
+        {
+            TransactionHash = operation.TransactionHash,
+            From = incoming.From,
+            PaidWith = incoming.PaidWith ?? ""
+        };
         var paymentData = new PaymentData
         {
-            Id = payment.Id.ToString(CultureInfo.InvariantCulture),
+            Id = operation.Id.ToString(CultureInfo.InvariantCulture),
             Status = PaymentStatus.Settled,
             Amount = amount,
-            Created = payment.CreatedAt,
+            Created = operation.CreatedAt,
             Currency = asset.Code,
             InvoiceDataId = invoice.Id
         }.Set(invoice, handler, details);
 
-        var entity = await paymentService.AddPayment(paymentData, [payment.TransactionHash]);
+        var entity = await paymentService.AddPayment(paymentData, [operation.TransactionHash]);
         if (entity is null)
             return;
 
-        logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} in transaction {TransactionHash}",
-            invoice.Id, amount, asset.Code, payment.TransactionHash);
+        if (incoming.PaidWith is null)
+            logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} in transaction {TransactionHash}",
+                invoice.Id, amount, asset.Code, operation.TransactionHash);
+        else
+            logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} (customer paid {PaidWith}) in transaction {TransactionHash}",
+                invoice.Id, amount, asset.Code, incoming.PaidWith, operation.TransactionHash);
         eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = entity });
     }
 
-    private static bool Matches(StellarAsset asset, PaymentOperationResponse payment) =>
+    private static IncomingPayment ToIncoming(OperationResponse record) => record switch
+    {
+        PaymentOperationResponse p => new IncomingPayment(p, p.From, p.To,
+            p.AssetType, p.AssetCode, p.AssetIssuer, p.Amount, null),
+        PathPaymentStrictReceiveOperationResponse r => new IncomingPayment(r, r.From, r.To,
+            r.AssetType, r.AssetCode, r.AssetIssuer, r.Amount,
+            $"{r.SourceAmount} {AssetLabel(r.SourceAssetType, r.SourceAssetCode)}"),
+        PathPaymentStrictSendOperationResponse s => new IncomingPayment(s, s.From, s.To,
+            s.AssetType, s.AssetCode, s.AssetIssuer, s.Amount,
+            $"{s.SourceAmount} {AssetLabel(s.SourceAssetType, s.SourceAssetCode)}"),
+        _ => null
+    };
+
+    private static string AssetLabel(string assetType, string assetCode) =>
+        assetType == "native" ? "XLM" : assetCode;
+
+    private static bool Matches(StellarAsset asset, IncomingPayment payment) =>
         asset.Issuer.Length == 0
             ? payment.AssetType == "native"
             : payment.AssetCode == asset.Code && payment.AssetIssuer == asset.Issuer;
 
-    private void LogUnmatched(StellarAsset asset, string address, PaymentOperationResponse payment, string reason)
+    private void LogUnmatched(StellarAsset asset, string address, IncomingPayment payment, string reason)
     {
         logger.LogWarning("Tillstone: payment of {Amount} {Currency} to {Address} in transaction {TransactionHash} was not matched to an invoice ({Reason})",
-            payment.Amount, asset.Code, address, payment.TransactionHash, reason);
+            payment.Amount, asset.Code, address, payment.Operation.TransactionHash, reason);
     }
 }

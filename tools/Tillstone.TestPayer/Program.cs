@@ -110,11 +110,48 @@ if (args.Length >= 3 && args[0] == "trust")
     Console.WriteLine($"Trustline failed: {result?.ResultXdr}");
     return 1;
 }
+if (args.Length >= 8 && args[0] == "pay-path")
+{
+    // The customer sends <send-asset> (at most <send-max>) and the store receives exactly
+    // <dest-amount> of <dest-asset>, converted on the Stellar DEX (direct trade, no path).
+    var fromName = args[1];
+    var destination = args[2];
+    var destAmount = args[3];
+    var memo = args[4];
+    var destAsset = ParseAsset(args[5]);
+    var sendAsset = ParseAsset(args[6]);
+    var sendMax = args[7];
+    var keys = LoadKeys(keysPath);
+    if (!keys.TryGetValue(fromName, out var seed))
+    {
+        Console.WriteLine($"Unknown account '{fromName}'. Run new-account first.");
+        return 1;
+    }
+
+    var source = KeyPair.FromSecretSeed(seed);
+    var server = new Server(HorizonUrl);
+    var account = await server.Accounts.Account(source.AccountId);
+    var transaction = new TransactionBuilder(account)
+        .AddOperation(new PathPaymentStrictReceiveOperation(sendAsset, sendMax, KeyPair.FromAccountId(destination), destAsset, destAmount, null))
+        .AddMemo(Memo.Text(memo))
+        .Build();
+    transaction.Sign(source, Network.Test());
+    var result = await server.SubmitTransaction(transaction);
+    if (result is { IsSuccess: true })
+    {
+        Console.WriteLine($"Path payment sent. Transaction hash: {result.Hash}");
+        return 0;
+    }
+
+    Console.WriteLine($"Path payment failed: {result?.ResultXdr}");
+    return 1;
+}
 Console.WriteLine("Usage:");
 Console.WriteLine("  new-account <name>");
 Console.WriteLine("  address <name>");
 Console.WriteLine("  trust <name> USDC");
 Console.WriteLine("  pay <from-name> <destination-G-address> <amount> <memo> [XLM|USDC]");
+Console.WriteLine("  pay-path <from-name> <destination-G-address> <dest-amount> <memo> <dest-asset> <send-asset> <send-max>");
 return 1;
 
 static Dictionary<string, string> LoadKeys(string path) =>

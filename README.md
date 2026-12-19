@@ -10,6 +10,7 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 - A store uses one Stellar address for all its invoices. Each invoice gets its own memo, derived from the invoice id and the same for XLM and USDC, so payments can be told apart.
 - The checkout shows a QR code with a SEP-0007 payment link, plus the address, the memo and the amount, each with a copy button that also works from the keyboard.
 - A background listener polls Horizon testnet every 5 seconds, matches each payment to its invoice by memo and asset, and records it in BTCPay. Stellar payments are final once they are in a ledger, so the invoice is marked paid right away. Partial and late payments are handled by BTCPay as usual.
+- Customers can also pay with another asset through a Stellar path payment: they send, for example, XLM, and the store receives the exact USDC amount. Tillstone records the USDC and notes what the customer sent.
 - A payment that reaches the store address but matches no invoice is written to the server log as a warning.
 - Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on testnet and whether it has a USDC trustline, and it refuses anything that looks like a secret key.
 
@@ -63,6 +64,16 @@ Get test USDC for the customer address from Circle's faucet at https://faucet.ci
 docker compose -f demo/docker-compose.yml run --rm testpayer pay customer <merchant address> <amount> <memo> USDC
 ```
 
+### Pay a USDC invoice with XLM
+
+The store still receives exactly the USDC amount; the Stellar DEX converts the customer's XLM on the way. The merchant needs the USDC trustline, the customer does not.
+
+```sh
+docker compose -f demo/docker-compose.yml run --rm testpayer pay-path customer <merchant address> <usdc amount> <memo> USDC XLM 5
+```
+
+The last number is the most XLM the customer is willing to spend.
+
 Stop everything with `docker compose -f demo/docker-compose.yml down`.
 
 ## Proof on testnet
@@ -72,6 +83,7 @@ A few of the testnet transactions from development. You can look them up on any 
 - `1a705c866af5b1c5d3de7e13c5061b65788748e33a7446919b1333585b2a0d61`: first XLM invoice paid (10 XLM)
 - `8fbf52585bac93c6951cf3ef2762188aa1a4d5a3be987b807a739df64f67c017`: first USDC invoice paid (1 USDC)
 - `819403e4a5129f30bc9ec87696609911597e06c1e5b3a5fb028d0a50da68741e`: a 5 XLM invoice paid in the Docker demo, started from scratch
+- `2219b69af02652800208d5bd5fc8a5e019d8e62fbe51ac1d374a893f081267f8`: a 1 USD invoice paid in USDC by a customer who sent XLM (path payment)
 
 The full record, with what was measured and what was not, is in [docs/evidence/LOG.md](docs/evidence/LOG.md).
 
@@ -87,7 +99,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 
 - Mainnet. This build is fixed to testnet.
 - Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.
-- Refunds and payouts, EURC, paying with any asset through path payments, and a page in BTCPay for payments that matched no invoice.
+- Refunds and payouts, EURC, a wallet button in the checkout that builds the path payment for the customer, and a page in BTCPay for payments that matched no invoice.
 - A security review.
 
 ## Development
