@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using BTCPayServer;
+using BTCPayServer.Abstractions.Contracts;
+using BTCPayServer.Data;
+using BTCPayServer.Events;
+using BTCPayServer.Services.Invoices;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using StellarDotnetSdk.Requests;
+using StellarDotnetSdk.Responses.Operations;
+using Tillstone.Payments;
+
+namespace Tillstone.Services;
+
+public class StellarListenerState
+{
+    public Dictionary<string, string> Cursors { get; set; } = new();
+}
+
+// Testnet only for now. Polls Horizon for payments to each store address that has open
+// invoices, matches them to an invoice through the memo, and records them in BTCPay.
+public class StellarListener(
+    ISettingsRepository settingsRepository,
+    InvoiceRepository invoiceRepository,
+    PaymentService paymentService,
+    PaymentMethodHandlerDictionary handlers,
+    EventAggregator eventAggregator,
+    ILogger<StellarListener> logger) : BackgroundService
+{
+    public const string HorizonUrl = "https://horizon-testnet.stellar.org";
+    private const string StateKey = "Tillstone.StellarListenerState";
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var server = new StellarDotnetSdk.Server(HorizonUrl);
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await PollOnce(server, StellarAsset.Xlm, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Tillstone: error while polling Stellar");
+            }
+
+            try
+            {
+                await Task.Delay(PollInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    private async Task PollOnce(StellarDotnetSdk.Server server, StellarAsset asset, CancellationToken cancellationToken)
+    {
+        var pmi = asset.PaymentMethodId;
+        var invoices = await invoiceRepository.GetMonitoredInvoices(pmi, cancellationToken);
+        var addresses = invoices
+            .Select(invoice => invoice.GetPaymentPrompt(pmi)?.Destination)
+            .Where(destination => !string.IsNullOrEmpty(destination))
+            .Distinct()
+            .ToList();
+        if (addresses.Count == 0)
+            return;
+
+        var state = await settingsRepository.GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
+        var changed = false;
+        foreach (var address in addresses)
+        {
+            state.Cursors.TryGetValue(address, out var cursor);
+            var newCursor = await ProcessAddress(server, asset, address, cursor, cancellationToken);
+            if (newCursor != null && newCursor != cursor)
+            {
+                state.Cursors[address] = newCursor;
+                changed = true;
+            }
+        }
+
+        if (changed)
+            await settingsRepository.UpdateSetting(state, StateKey);
+    }
+
+    private async Task<string> ProcessAddress(StellarDotnetSdk.Server server, StellarAsset asset, string address,
+        string cursor, CancellationToken cancellationToken)
+    {
+        List<OperationResponse> records;
+        if (cursor is null)
+        {
+            // First time we see this address: read its latest payments, so a payment made
+            // right after the first invoice is not missed.
+            var page = await server.Payments.ForAccount(address).IncludeTransaction()
+                .Order(OrderDirection.DESC).Limit(100).Execute();
+            records = page.Records.AsEnumerable().Reverse().ToList();
+        }
+        else
+        {
+            var page = await server.Payments.ForAccount(address).IncludeTransaction()
+                .Cursor(cursor).Order(OrderDirection.ASC).Limit(200).Execute();
+            records = page.Records;
+        }
+
+        var lastCursor = cursor;
+        foreach (var record in records)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (record is PaymentOperationResponse payment)
+                await HandlePayment(asset, address, payment);
+            lastCursor = record.PagingToken;
+        }
+
+        return lastCursor;
+    }
+
+    private async Task HandlePayment(StellarAsset asset, string address, PaymentOperationResponse payment)
+    {
+        if (payment.To != address || !payment.TransactionSuccessful)
+            return;
+        var rightAsset = asset.Issuer.Length == 0
+            ? payment.AssetType == "native"
+            : payment.AssetCode == asset.Code && payment.AssetIssuer == asset.Issuer;
+        if (!rightAsset)
+            return;
+
+        var transaction = payment.Transaction;
+        if (transaction is null || (transaction.MemoType != "text" && transaction.MemoType != "id"))
+            return;
+        var memo = (transaction.MemoValue ?? "").Trim();
+        if (memo.Length == 0)
+            return;
+
+        var pmi = asset.PaymentMethodId;
+        var invoice = await invoiceRepository.GetInvoiceFromAddress(pmi, memo);
+        if (invoice is null)
+            return;
+        var prompt = invoice.GetPaymentPrompt(pmi);
+        if (prompt is null || prompt.Destination != address)
+            return;
+
+        var handler = handlers[pmi];
+        var amount = decimal.Parse(payment.Amount, NumberStyles.Number, CultureInfo.InvariantCulture);
+        var details = new StellarPaymentData { TransactionHash = payment.TransactionHash, From = payment.From };
+        var paymentData = new PaymentData
+        {
+            Id = payment.Id.ToString(CultureInfo.InvariantCulture),
+            Status = PaymentStatus.Settled,
+            Amount = amount,
+            Created = payment.CreatedAt,
+            Currency = asset.Code,
+            InvoiceDataId = invoice.Id
+        }.Set(invoice, handler, details);
+
+        var entity = await paymentService.AddPayment(paymentData, [payment.TransactionHash]);
+        if (entity is null)
+            return;
+
+        logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} in transaction {TransactionHash}",
+            invoice.Id, amount, asset.Code, payment.TransactionHash);
+        eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = entity });
+    }
+}

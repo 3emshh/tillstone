@@ -6,6 +6,7 @@ using BTCPayServer.Payments;
 using BTCPayServer.Services.Rates;
 using Microsoft.Extensions.DependencyInjection;
 using Tillstone.Payments;
+using Tillstone.Services;
 
 namespace Tillstone;
 
@@ -22,6 +23,7 @@ public class Plugin : BaseBTCPayServerPlugin
     {
         services.AddUIExtension("user-nav", $"{ViewsDirectory}/NavExtension.cshtml");
         RegisterAsset(services, StellarAsset.Xlm, "XLM_X = XLM_BTC * BTC_X", "XLM_BTC = kraken(XLM_BTC)");
+        services.AddHostedService<StellarListener>();
     }
 
     private static void RegisterAsset(IServiceCollection services, StellarAsset asset, params string[] rateRules)
