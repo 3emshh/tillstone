@@ -55,4 +55,8 @@
     <EmbeddedResource Include="Resources\**" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="stellar-dotnet-sdk" Version="17.0.0" />
+  </ItemGroup>
+
 </Project>
