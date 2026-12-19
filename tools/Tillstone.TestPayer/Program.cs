@@ -57,6 +57,7 @@ if (args.Length >= 5 && args[0] == "pay")
     var destination = args[2];
     var amount = args[3];
     var memo = args[4];
+    var asset = args.Length >= 6 ? ParseAsset(args[5]) : new AssetTypeNative();
     var keys = LoadKeys(keysPath);
     if (!keys.TryGetValue(fromName, out var seed))
     {
@@ -68,7 +69,7 @@ if (args.Length >= 5 && args[0] == "pay")
     var server = new Server(HorizonUrl);
     var account = await server.Accounts.Account(source.AccountId);
     var transaction = new TransactionBuilder(account)
-        .AddOperation(new PaymentOperation(KeyPair.FromAccountId(destination), new AssetTypeNative(), amount))
+        .AddOperation(new PaymentOperation(KeyPair.FromAccountId(destination), asset, amount))
         .AddMemo(Memo.Text(memo))
         .Build();
     transaction.Sign(source, Network.Test());
@@ -83,10 +84,37 @@ if (args.Length >= 5 && args[0] == "pay")
     return 1;
 }
 
+if (args.Length >= 3 && args[0] == "trust")
+{
+    var keys = LoadKeys(keysPath);
+    if (!keys.TryGetValue(args[1], out var seed))
+    {
+        Console.WriteLine($"Unknown account '{args[1]}'. Run new-account first.");
+        return 1;
+    }
+
+    var source = KeyPair.FromSecretSeed(seed);
+    var server = new Server(HorizonUrl);
+    var account = await server.Accounts.Account(source.AccountId);
+    var transaction = new TransactionBuilder(account)
+        .AddOperation(new ChangeTrustOperation(ParseAsset(args[2])))
+        .Build();
+    transaction.Sign(source, Network.Test());
+    var result = await server.SubmitTransaction(transaction);
+    if (result is { IsSuccess: true })
+    {
+        Console.WriteLine($"Trustline added. Transaction hash: {result.Hash}");
+        return 0;
+    }
+
+    Console.WriteLine($"Trustline failed: {result?.ResultXdr}");
+    return 1;
+}
 Console.WriteLine("Usage:");
 Console.WriteLine("  new-account <name>");
 Console.WriteLine("  address <name>");
-Console.WriteLine("  pay <from-name> <destination-G-address> <amount> <memo>");
+Console.WriteLine("  trust <name> USDC");
+Console.WriteLine("  pay <from-name> <destination-G-address> <amount> <memo> [XLM|USDC]");
 return 1;
 
 static Dictionary<string, string> LoadKeys(string path) =>
@@ -99,3 +127,11 @@ static void SaveKeys(string path, Dictionary<string, string> keys)
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllText(path, JsonSerializer.Serialize(keys, new JsonSerializerOptions { WriteIndented = true }));
 }
+
+static Asset ParseAsset(string code) => code.ToUpperInvariant() switch
+{
+    "XLM" => new AssetTypeNative(),
+    // Circle USDC on Stellar testnet.
+    "USDC" => new AssetTypeCreditAlphaNum4("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"),
+    _ => throw new ArgumentException($"Unknown asset '{code}'. Use XLM or USDC.")
+};

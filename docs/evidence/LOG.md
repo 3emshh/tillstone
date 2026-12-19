@@ -28,3 +28,10 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - Merchants now set up Stellar in BTCPay itself: a "Stellar (XLM)" item under Wallets opens a settings screen with the store address and an on/off switch.
 - The screen checks on Horizon testnet that the account exists, refuses anything that looks like a secret key and never shows it back, and uses the same address check as the Greenfield API.
 - Tested: turning the switch off removes XLM from new invoices, turning it back on adds it again.
+
+### 2026-12-19: USDC on testnet
+
+- Circle USDC on Stellar testnet is the second payment method (`USDC-STELLAR`), priced at 1 USDC = 1 USD.
+- The listener now reads each store address once and matches every payment to its asset (XLM or USDC), so the two assets never skip each other's payments.
+- The settings screen has a switch per asset and tells the merchant whether the account has a USDC trustline.
+- Test: a 1 USDC invoice was paid in transaction `8fbf52585bac93c6951cf3ef2762188aa1a4d5a3be987b807a739df64f67c017` and was marked Settled. An XLM invoice still settles after the change.

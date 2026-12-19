@@ -1,6 +1,6 @@
 @model Tillstone.Controllers.StellarSettingsViewModel
 @{
-    ViewData.SetLayoutModel(new LayoutModel("TillstoneStellar", "Stellar (XLM)"));
+    ViewData.SetLayoutModel(new LayoutModel("TillstoneStellar", "Stellar"));
 }
 
 <div class="sticky-header">
@@ -31,10 +31,26 @@
             {
                 <p class="text-warning" id="TillstoneAccountCheckFailed">Could not reach Stellar testnet to check this account. Try again later.</p>
             }
-            <div class="d-flex align-items-center mb-4">
-                <input asp-for="Enabled" type="checkbox" class="btcpay-toggle me-3" />
-                <label asp-for="Enabled" class="form-check-label"></label>
+            <div class="d-flex align-items-center mb-3">
+                <input asp-for="XlmEnabled" type="checkbox" class="btcpay-toggle me-3" />
+                <label asp-for="XlmEnabled" class="form-check-label"></label>
             </div>
+            <div class="d-flex align-items-center mb-2">
+                <input asp-for="UsdcEnabled" type="checkbox" class="btcpay-toggle me-3" />
+                <label asp-for="UsdcEnabled" class="form-check-label"></label>
+            </div>
+            @if (Model.AccountFound == true && Model.HasUsdcTrustline == true)
+            {
+                <p class="text-success small mb-4" id="TillstoneUsdcReady">This account can receive USDC.</p>
+            }
+            else if (Model.AccountFound == true && Model.HasUsdcTrustline == false)
+            {
+                <p class="text-warning small mb-4" id="TillstoneUsdcNoTrustline">This account cannot receive USDC yet. Add a trustline in your wallet for asset USDC, issuer GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5.</p>
+            }
+            else
+            {
+                <div class="mb-4"></div>
+            }
             <button type="submit" class="btn btn-primary" id="SaveStellar">Save</button>
         </form>
     </div>

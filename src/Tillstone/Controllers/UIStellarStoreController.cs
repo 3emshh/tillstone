@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using BTCPayServer;
 using BTCPayServer.Abstractions.Constants;
@@ -25,14 +26,16 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
     public async Task<IActionResult> Settings(string storeId)
     {
         var store = HttpContext.GetStoreData();
-        var pmi = StellarAsset.Xlm.PaymentMethodId;
-        var config = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(pmi, handlers);
+        var blob = store.GetStoreBlob();
+        var xlm = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(StellarAsset.Xlm.PaymentMethodId, handlers);
+        var usdc = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(StellarAsset.Usdc.PaymentMethodId, handlers);
         var vm = new StellarSettingsViewModel
         {
-            Address = config?.Address ?? "",
-            Enabled = config != null && !store.GetStoreBlob().IsExcluded(pmi)
+            Address = xlm?.Address ?? usdc?.Address ?? "",
+            XlmEnabled = xlm != null && !blob.IsExcluded(StellarAsset.Xlm.PaymentMethodId),
+            UsdcEnabled = usdc != null && !blob.IsExcluded(StellarAsset.Usdc.PaymentMethodId)
         };
-        (vm.AccountFound, vm.AccountCheckFailed) = await AccountExists(vm.Address);
+        await CheckAccount(vm);
         return View("StellarSettings", vm);
     }
 
@@ -41,7 +44,6 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
     public async Task<IActionResult> Settings(string storeId, StellarSettingsViewModel vm)
     {
         var store = HttpContext.GetStoreData();
-        var pmi = StellarAsset.Xlm.PaymentMethodId;
         vm.Address = (vm.Address ?? "").Trim();
         var error = StellarAddress.Validate(vm.Address);
         if (error != null)
@@ -57,9 +59,12 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             return View("StellarSettings", vm);
         }
 
-        store.SetPaymentMethodConfig(handlers[pmi], new StellarPaymentMethodConfig { Address = vm.Address });
         var blob = store.GetStoreBlob();
-        blob.SetExcluded(pmi, !vm.Enabled);
+        foreach (var (asset, enabled) in new[] { (StellarAsset.Xlm, vm.XlmEnabled), (StellarAsset.Usdc, vm.UsdcEnabled) })
+        {
+            store.SetPaymentMethodConfig(handlers[asset.PaymentMethodId], new StellarPaymentMethodConfig { Address = vm.Address });
+            blob.SetExcluded(asset.PaymentMethodId, !enabled);
+        }
         store.SetStoreBlob(blob);
         await storeRepository.UpdateStore(store);
 
@@ -71,24 +76,26 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         return RedirectToAction(nameof(Settings), new { storeId });
     }
 
-    // Testnet only for now. Returns (found, checkFailed): found is null when not checked.
-    private static async Task<(bool? Found, bool CheckFailed)> AccountExists(string address)
+    // Testnet only for now: does the account exist, and can it hold Circle USDC?
+    private static async Task CheckAccount(StellarSettingsViewModel vm)
     {
-        if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(address))
-            return (null, false);
+        if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(vm.Address))
+            return;
         try
         {
             var server = new StellarDotnetSdk.Server(StellarListener.HorizonUrl);
-            await server.Accounts.Account(address);
-            return (true, false);
+            var account = await server.Accounts.Account(vm.Address);
+            vm.AccountFound = true;
+            vm.HasUsdcTrustline = account.Balances.Any(b =>
+                b.AssetCode == StellarAsset.Usdc.Code && b.AssetIssuer == StellarAsset.Usdc.Issuer);
         }
         catch (StellarDotnetSdk.Requests.HttpResponseException e) when (e.StatusCode == 404)
         {
-            return (false, false);
+            vm.AccountFound = false;
         }
         catch (Exception)
         {
-            return (null, true);
+            vm.AccountCheckFailed = true;
         }
     }
 }

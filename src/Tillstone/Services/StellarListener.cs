@@ -43,7 +43,7 @@ public class StellarListener(
         {
             try
             {
-                await PollOnce(server, StellarAsset.Xlm, stoppingToken);
+                await PollOnce(server, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -65,19 +65,23 @@ public class StellarListener(
         }
     }
 
-    private async Task PollOnce(StellarDotnetSdk.Server server, StellarAsset asset, CancellationToken cancellationToken)
+    private async Task PollOnce(StellarDotnetSdk.Server server, CancellationToken cancellationToken)
     {
-        var pmi = asset.PaymentMethodId;
-        var invoices = await invoiceRepository.GetMonitoredInvoices(pmi, cancellationToken);
         var state = await settingsRepository.GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
         // Keep watching every store address seen before, so a payment that arrives after its
         // invoice expired is still recorded (BTCPay then marks the invoice as paid late).
-        var addresses = invoices
-            .Select(invoice => invoice.GetPaymentPrompt(pmi)?.Destination)
-            .Where(destination => !string.IsNullOrEmpty(destination))
-            .Concat(state.Cursors.Keys)
-            .Distinct()
-            .ToList();
+        var addresses = new HashSet<string>(state.Cursors.Keys);
+        foreach (var asset in StellarAsset.All)
+        {
+            var pmi = asset.PaymentMethodId;
+            var invoices = await invoiceRepository.GetMonitoredInvoices(pmi, cancellationToken);
+            foreach (var invoice in invoices)
+            {
+                var destination = invoice.GetPaymentPrompt(pmi)?.Destination;
+                if (!string.IsNullOrEmpty(destination))
+                    addresses.Add(destination);
+            }
+        }
         if (addresses.Count == 0)
             return;
 
@@ -85,7 +89,8 @@ public class StellarListener(
         foreach (var address in addresses)
         {
             state.Cursors.TryGetValue(address, out var cursor);
-            var newCursor = await ProcessAddress(server, asset, address, cursor, cancellationToken);
+            // One read per address; each payment is matched to its asset below.
+            var newCursor = await ProcessAddress(server, address, cursor, cancellationToken);
             if (newCursor != null && newCursor != cursor)
             {
                 state.Cursors[address] = newCursor;
@@ -97,7 +102,7 @@ public class StellarListener(
             await settingsRepository.UpdateSetting(state, StateKey);
     }
 
-    private async Task<string> ProcessAddress(StellarDotnetSdk.Server server, StellarAsset asset, string address,
+    private async Task<string> ProcessAddress(StellarDotnetSdk.Server server, string address,
         string cursor, CancellationToken cancellationToken)
     {
         List<OperationResponse> records;
@@ -121,7 +126,11 @@ public class StellarListener(
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (record is PaymentOperationResponse payment)
-                await HandlePayment(asset, address, payment);
+            {
+                var asset = StellarAsset.All.FirstOrDefault(a => Matches(a, payment));
+                if (asset != null)
+                    await HandlePayment(asset, address, payment);
+            }
             lastCursor = record.PagingToken;
         }
 
@@ -132,10 +141,7 @@ public class StellarListener(
     {
         if (payment.To != address || !payment.TransactionSuccessful)
             return;
-        var rightAsset = asset.Issuer.Length == 0
-            ? payment.AssetType == "native"
-            : payment.AssetCode == asset.Code && payment.AssetIssuer == asset.Issuer;
-        if (!rightAsset)
+        if (!Matches(asset, payment))
             return;
 
         var transaction = payment.Transaction;
@@ -174,4 +180,9 @@ public class StellarListener(
             invoice.Id, amount, asset.Code, payment.TransactionHash);
         eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = entity });
     }
+
+    private static bool Matches(StellarAsset asset, PaymentOperationResponse payment) =>
+        asset.Issuer.Length == 0
+            ? payment.AssetType == "native"
+            : payment.AssetCode == asset.Code && payment.AssetIssuer == asset.Issuer;
 }
