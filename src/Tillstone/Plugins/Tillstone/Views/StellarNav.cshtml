@@ -1,0 +1,17 @@
+@inject BTCPayServer.Abstractions.Contracts.IScopeProvider ScopeProvider
+@{
+    var storeId = ScopeProvider.GetCurrentStoreId();
+}
+@if (!string.IsNullOrEmpty(storeId))
+{
+    <li class="nav-item">
+        <a layout-menu-item="TillstoneStellar"
+           asp-area="@Plugin.Area"
+           asp-controller="UIStellarStore"
+           asp-action="Settings"
+           asp-route-storeId="@storeId"
+           permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings">
+            <span>Stellar (XLM)</span>
+        </a>
+    </li>
+}

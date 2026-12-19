@@ -1,0 +1,41 @@
+@model Tillstone.Controllers.StellarSettingsViewModel
+@{
+    ViewData.SetLayoutModel(new LayoutModel("TillstoneStellar", "Stellar (XLM)"));
+}
+
+<div class="sticky-header">
+    <h2 class="my-1">@ViewData["Title"]</h2>
+</div>
+<partial name="_StatusMessage" />
+
+<div class="row">
+    <div class="col-xl-8 col-xxl-constrain">
+        <p>Customers pay straight into your own Stellar account. Tillstone never asks for or stores a secret key. Every invoice gets its own memo, so all invoices can share this one address.</p>
+        <div class="alert alert-warning" role="note">This version watches Stellar <strong>testnet</strong> only.</div>
+        <form method="post">
+            <div class="form-group mb-3">
+                <label asp-for="Address" class="form-label"></label>
+                <input asp-for="Address" class="form-control font-monospace" placeholder="G..." autocomplete="off" spellcheck="false" />
+                <span asp-validation-for="Address" class="text-danger"></span>
+                <div class="form-text">Your public address. Never paste a secret key (those start with S).</div>
+            </div>
+            @if (Model.AccountFound == true)
+            {
+                <p class="text-success" id="TillstoneAccountFound">This account exists on Stellar testnet.</p>
+            }
+            else if (Model.AccountFound == false)
+            {
+                <p class="text-danger" id="TillstoneAccountMissing">This account was not found on Stellar testnet. It has to exist (be funded) before it can receive payments.</p>
+            }
+            else if (Model.AccountCheckFailed)
+            {
+                <p class="text-warning" id="TillstoneAccountCheckFailed">Could not reach Stellar testnet to check this account. Try again later.</p>
+            }
+            <div class="d-flex align-items-center mb-4">
+                <input asp-for="Enabled" type="checkbox" class="btcpay-toggle me-3" />
+                <label asp-for="Enabled" class="form-check-label"></label>
+            </div>
+            <button type="submit" class="btn btn-primary" id="SaveStellar">Save</button>
+        </form>
+    </div>
+</div>

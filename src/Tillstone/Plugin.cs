@@ -23,6 +23,7 @@ public class Plugin : BaseBTCPayServerPlugin
     {
         services.AddUIExtension("user-nav", $"{ViewsDirectory}/NavExtension.cshtml");
         services.AddUIExtension("checkout-end", $"{ViewsDirectory}/StellarCheckout.cshtml");
+        services.AddUIExtension("store-wallets-nav", $"{ViewsDirectory}/StellarNav.cshtml");
         RegisterAsset(services, StellarAsset.Xlm, "XLM_X = XLM_BTC * BTC_X", "XLM_BTC = kraken(XLM_BTC)");
         services.AddHostedService<StellarListener>();
     }

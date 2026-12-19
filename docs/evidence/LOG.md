@@ -22,3 +22,9 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 
 - The checkout now has its own Stellar screen: QR code (SEP-0007 link), store address, memo marked as required, amount, copy buttons that work with the keyboard, a warning about the memo, and an "Open in wallet" button.
 - The listener keeps watching every store address it has seen, so payments that arrive after an invoice expired are still recorded. Test: an invoice with a 1 minute expiry expired, was then paid 3 XLM in transaction `5a8399bd684939052672f52511933df71fdd953db755385275c53f922758873b`, and BTCPay showed Expired (PaidLate).
+
+### 2026-12-19: store settings screen
+
+- Merchants now set up Stellar in BTCPay itself: a "Stellar (XLM)" item under Wallets opens a settings screen with the store address and an on/off switch.
+- The screen checks on Horizon testnet that the account exists, refuses anything that looks like a secret key and never shows it back, and uses the same address check as the Greenfield API.
+- Tested: turning the switch off removes XLM from new invoices, turning it back on adds it again.

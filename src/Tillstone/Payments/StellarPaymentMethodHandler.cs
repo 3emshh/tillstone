@@ -43,12 +43,9 @@ public class StellarPaymentMethodHandler(StellarAsset asset) : IPaymentMethodHan
     {
         var config = ParseConfig(validationContext.Config);
         config.Address = (config.Address ?? "").Trim();
-        if (config.Address.StartsWith("S", StringComparison.Ordinal))
-            validationContext.ModelState.AddModelError(nameof(config.Address),
-                "This looks like a secret key. Never paste a secret key here. Enter your public Stellar address (starts with G).");
-        else if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(config.Address))
-            validationContext.ModelState.AddModelError(nameof(config.Address),
-                "Enter a valid public Stellar address (starts with G).");
+        var error = StellarAddress.Validate(config.Address);
+        if (error != null)
+            validationContext.ModelState.AddModelError(nameof(config.Address), error);
         validationContext.Config = JToken.FromObject(config, Serializer);
         return Task.CompletedTask;
     }
