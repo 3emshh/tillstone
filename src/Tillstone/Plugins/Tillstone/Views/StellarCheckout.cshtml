@@ -8,29 +8,29 @@
             </div>
         </div>
         <p class="text-center text-muted small mt-3 mb-0">Scan with a Stellar wallet, or pay by hand with the details below.</p>
-        <dl class="mt-3 mb-0">
+        <div class="mt-3 text-start">
             <div class="mb-3">
-                <dt class="text-muted small fw-normal">Address</dt>
-                <dd class="d-flex align-items-center gap-2 mb-0">
+                <div class="text-muted small mb-1">Address</div>
+                <div class="d-flex align-items-center gap-2">
                     <code class="text-break flex-grow-1" v-text="model.address" id="TillstoneAddress"></code>
-                    <button type="button" class="btn btn-sm btn-secondary" :data-clipboard="model.address" aria-label="Copy address">Copy</button>
-                </dd>
+                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.address" aria-label="Copy address">Copy</button>
+                </div>
             </div>
             <div class="mb-3">
-                <dt class="text-muted small fw-normal">Memo (required)</dt>
-                <dd class="d-flex align-items-center gap-2 mb-0">
+                <div class="text-muted small mb-1">Memo (required)</div>
+                <div class="d-flex align-items-center gap-2">
                     <code class="text-break flex-grow-1 fs-5" v-text="model.stellarMemo" id="TillstoneMemo"></code>
-                    <button type="button" class="btn btn-sm btn-secondary" :data-clipboard="model.stellarMemo" aria-label="Copy memo">Copy</button>
-                </dd>
+                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.stellarMemo" aria-label="Copy memo">Copy</button>
+                </div>
             </div>
             <div class="mb-0">
-                <dt class="text-muted small fw-normal">Amount</dt>
-                <dd class="d-flex align-items-center gap-2 mb-0">
+                <div class="text-muted small mb-1">Amount</div>
+                <div class="d-flex align-items-center gap-2">
                     <code class="text-break flex-grow-1" v-text="`${model.due} ${model.paymentMethodCurrency}`" id="TillstoneAmount"></code>
-                    <button type="button" class="btn btn-sm btn-secondary" :data-clipboard="model.due" aria-label="Copy amount">Copy</button>
-                </dd>
+                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.due" aria-label="Copy amount">Copy</button>
+                </div>
             </div>
-        </dl>
+        </div>
         <div class="alert alert-warning small mt-3 mb-0" role="note">
             Always include the memo. Without it, the payment cannot be matched to this invoice.
         </div>
