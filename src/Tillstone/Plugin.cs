@@ -1,7 +1,11 @@
 ﻿using BTCPayServer;
 using BTCPayServer.Abstractions.Contracts;
 using BTCPayServer.Abstractions.Models;
+using BTCPayServer.Hosting;
+using BTCPayServer.Payments;
+using BTCPayServer.Services.Rates;
 using Microsoft.Extensions.DependencyInjection;
+using Tillstone.Payments;
 
 namespace Tillstone;
 
@@ -9,7 +13,6 @@ public class Plugin : BaseBTCPayServerPlugin
 {
     public const string Area = "Tillstone";
     public const string ViewsDirectory = "/Plugins/" + Area + "/Views";
-
     public override IBTCPayServerPlugin.PluginDependency[] Dependencies { get; } =
     {
         new IBTCPayServerPlugin.PluginDependency { Identifier = nameof(BTCPayServer), Condition = ">=2.5.1" }
@@ -18,5 +21,26 @@ public class Plugin : BaseBTCPayServerPlugin
     public override void Execute(IServiceCollection services)
     {
         services.AddUIExtension("user-nav", $"{ViewsDirectory}/NavExtension.cshtml");
+        RegisterAsset(services, StellarAsset.Xlm, "XLM_X = XLM_BTC * BTC_X", "XLM_BTC = kraken(XLM_BTC)");
+    }
+
+    private static void RegisterAsset(IServiceCollection services, StellarAsset asset, params string[] rateRules)
+    {
+        services.AddCurrencyData(new CurrencyData
+        {
+            Code = asset.Code,
+            Name = asset.Name,
+            Divisibility = asset.Divisibility,
+            Symbol = asset.Code,
+            Crypto = true
+        });
+        services.AddSingleton(new DefaultRules(rateRules));
+        services.AddDefaultPrettyName(asset.PaymentMethodId, asset.PrettyName);
+        services.AddSingleton(provider =>
+            (IPaymentMethodHandler)ActivatorUtilities.CreateInstance(provider, typeof(StellarPaymentMethodHandler), asset));
+        services.AddSingleton(provider =>
+            (IPaymentLinkExtension)ActivatorUtilities.CreateInstance(provider, typeof(StellarPaymentLinkExtension), asset));
+        services.AddSingleton(provider =>
+            (ICheckoutModelExtension)ActivatorUtilities.CreateInstance(provider, typeof(StellarCheckoutModelExtension), asset));
     }
 }

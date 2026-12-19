@@ -6,6 +6,7 @@
     <Product>Tillstone</Product>
     <Description>Stellar payment method (USDC, EURC, XLM) for BTCPay Server.</Description>
     <Version>0.0.1</Version>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
   <!-- Plugin development properties -->
@@ -53,6 +54,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\submodules\btcpayserver\BTCPayServer\BTCPayServer.csproj" />
     <EmbeddedResource Include="Resources\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="stellar-dotnet-sdk" Version="17.0.0" />
   </ItemGroup>
 
 </Project>
