@@ -16,11 +16,15 @@ public class StellarPaymentLinkExtension(StellarAsset asset) : IPaymentLinkExten
         if (string.IsNullOrEmpty(prompt.Destination))
             return "";
         var memo = prompt.Details?.Value<string>("memo") ?? "";
-        var amount = prompt.Calculate().Due.ToString("0.#######", CultureInfo.InvariantCulture);
-        var link = $"web+stellar:pay?destination={prompt.Destination}&amount={amount}";
-        if (!string.IsNullOrEmpty(asset.Issuer))
-            link += $"&asset_code={Uri.EscapeDataString(asset.Code)}&asset_issuer={asset.Issuer}";
-        if (memo.Length > 0)
+        return BuildLink(asset, prompt.Destination, prompt.Calculate().Due, memo);
+    }
+
+    internal static string BuildLink(StellarAsset stellarAsset, string destination, decimal amount, string memo)
+    {
+        var link = $"web+stellar:pay?destination={destination}&amount={amount.ToString("0.#######", CultureInfo.InvariantCulture)}";
+        if (!string.IsNullOrEmpty(stellarAsset.Issuer))
+            link += $"&asset_code={Uri.EscapeDataString(stellarAsset.Code)}&asset_issuer={stellarAsset.Issuer}";
+        if (!string.IsNullOrEmpty(memo))
             link += $"&memo={Uri.EscapeDataString(memo)}&memo_type=MEMO_TEXT";
         return link;
     }

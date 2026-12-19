@@ -107,6 +107,8 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 
 Build the plugin with `dotnet build src/Tillstone/Tillstone.csproj -c Debug`. To load it into a local BTCPay checkout for debugging, follow the plugin guide in `submodules/btcpayserver/docs/developers/plugins/`.
 
+Run the unit tests with `dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Tillstone uses [stellar-dotnet-sdk](https://github.com/Beans-BV/dotnet-stellar-sdk) (Apache-2.0) and is built on [BTCPay Server](https://github.com/btcpayserver/btcpayserver) (MIT).

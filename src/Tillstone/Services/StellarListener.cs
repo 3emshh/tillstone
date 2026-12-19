@@ -229,13 +229,11 @@ public class StellarListener(
         _ => null
     };
 
-    private static string AssetLabel(string assetType, string assetCode) =>
+    internal static string AssetLabel(string assetType, string assetCode) =>
         assetType == "native" ? "XLM" : assetCode;
 
     private static bool Matches(StellarAsset asset, IncomingPayment payment) =>
-        asset.Issuer.Length == 0
-            ? payment.AssetType == "native"
-            : payment.AssetCode == asset.Code && payment.AssetIssuer == asset.Issuer;
+        asset.Matches(payment.AssetType, payment.AssetCode, payment.AssetIssuer);
 
     private void LogUnmatched(StellarAsset asset, string address, IncomingPayment payment, string reason)
     {
