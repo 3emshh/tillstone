@@ -1,0 +1,41 @@
+# Local demo of Tillstone: BTCPay Server 2.5.1 with the Tillstone plugin, on Stellar testnet.
+# Not for production: the database accepts connections without a password.
+services:
+  postgres:
+    image: postgres:18.1
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  btcpayserver:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      BTCPAY_NETWORK: regtest
+      BTCPAY_NODEFAULTCHAIN: "true"
+      BTCPAY_BIND: 0.0.0.0:49392
+      BTCPAY_POSTGRES: "User ID=postgres;Host=postgres;Port=5432;Database=btcpayserverregtest"
+    ports:
+      - "127.0.0.1:14142:49392"
+
+  testpayer:
+    build:
+      context: ..
+      dockerfile: demo/TestPayer.Dockerfile
+    profiles: ["tools"]
+    volumes:
+      - testpayer_keys:/root/.local/share/Tillstone
+
+volumes:
+  postgres_data:
+  testpayer_keys:

@@ -147,6 +147,11 @@ public class StellarListener(
         var transaction = payment.Transaction;
         if (transaction is null)
             return;
+        if (transaction.MemoType == "none")
+        {
+            LogUnmatched(asset, address, payment, "no memo");
+            return;
+        }
         if (transaction.MemoType != "text" && transaction.MemoType != "id")
         {
             LogUnmatched(asset, address, payment, $"memo type {transaction.MemoType}");
@@ -168,7 +173,10 @@ public class StellarListener(
         }
         var prompt = invoice.GetPaymentPrompt(pmi);
         if (prompt is null || prompt.Destination != address)
+        {
+            LogUnmatched(asset, address, payment, $"memo {memo} belongs to invoice {invoice.Id}, which expects another address or asset");
             return;
+        }
 
         var handler = handlers[pmi];
         var amount = decimal.Parse(payment.Amount, NumberStyles.Number, CultureInfo.InvariantCulture);

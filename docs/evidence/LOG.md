@@ -40,3 +40,9 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 
 - Every invoice now has a single memo, derived from its invoice id, for all Stellar assets. A customer who copies the memo shown for XLM and pays in USDC is still matched to the right invoice. Test: a 1 USD invoice paid with 1 USDC in transaction `5e2aed1a8be10ff85f47f16bddde233a9f4976fb091af2df7f01f85b8918adc3` was marked Settled.
 - A payment to the store address that matches no invoice (no memo, an unknown memo, or a hash/return memo) is written to the log as a warning, so the merchant can see money that arrived without an invoice.
+
+### 2026-12-19: one-command demo
+
+- `docker compose -f demo/docker-compose.yml up -d --build` builds the plugin the way Plugin Builder does and runs it inside the official `btcpayserver/btcpayserver:2.5.1` image with Postgres.
+- The test helper runs in a container too, so a judge needs only Docker: `docker compose -f demo/docker-compose.yml run --rm testpayer new-account <name>` and `... pay <from> <to> <amount> <memo> [XLM|USDC]`.
+- Test from a clean start with new testnet accounts: a 5 XLM invoice was paid in transaction `819403e4a5129f30bc9ec87696609911597e06c1e5b3a5fb028d0a50da68741e` and marked Settled.
