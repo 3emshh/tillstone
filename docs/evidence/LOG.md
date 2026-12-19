@@ -51,3 +51,7 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 
 - The listener now also reads path payments (`path_payment_strict_receive` and `path_payment_strict_send`), which Horizon includes in an account's payments. The store is credited with what it received; what the customer sent is stored with the payment and written to the log.
 - Test: a 1 USD invoice was paid with USDC that the customer bought with XLM in the same transaction, `2219b69af02652800208d5bd5fc8a5e019d8e62fbe51ac1d374a893f081267f8` (customer sent 0.4516597 XLM, store received 1.0000000 USDC). BTCPay marked it Settled.
+
+### 2026-12-19: Stellar payments on the invoice page
+
+- The invoice details page now has a "Stellar payments" table: payment method, sender, transaction (linked to StellarExpert testnet), what the customer paid with for path payments, and the amount. Checked on the path payment invoice from the previous entry: it shows 0.4516597 XLM paid for 1 USDC.

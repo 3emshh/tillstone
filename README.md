@@ -11,6 +11,7 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 - The checkout shows a QR code with a SEP-0007 payment link, plus the address, the memo and the amount, each with a copy button that also works from the keyboard.
 - A background listener polls Horizon testnet every 5 seconds, matches each payment to its invoice by memo and asset, and records it in BTCPay. Stellar payments are final once they are in a ledger, so the invoice is marked paid right away. Partial and late payments are handled by BTCPay as usual.
 - Customers can also pay with another asset through a Stellar path payment: they send, for example, XLM, and the store receives the exact USDC amount. Tillstone records the USDC and notes what the customer sent.
+- The invoice page in BTCPay lists each Stellar payment with the sender, a link to the transaction on StellarExpert, and what the customer paid with.
 - A payment that reaches the store address but matches no invoice is written to the server log as a warning.
 - Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on testnet and whether it has a USDC trustline, and it refuses anything that looks like a secret key.
 

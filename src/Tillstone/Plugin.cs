@@ -3,6 +3,7 @@ using BTCPayServer.Abstractions.Contracts;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Hosting;
 using BTCPayServer.Payments;
+using BTCPayServer.Services;
 using BTCPayServer.Services.Rates;
 using Microsoft.Extensions.DependencyInjection;
 using Tillstone.Payments;
@@ -23,6 +24,7 @@ public class Plugin : BaseBTCPayServerPlugin
     {
         services.AddUIExtension("checkout-end", $"{ViewsDirectory}/StellarCheckout.cshtml");
         services.AddUIExtension("store-wallets-nav", $"{ViewsDirectory}/StellarNav.cshtml");
+        services.AddUIExtension("store-invoices-payments", $"{ViewsDirectory}/StellarPayments.cshtml");
         RegisterAsset(services, StellarAsset.Xlm, "XLM_X = XLM_BTC * BTC_X", "XLM_BTC = kraken(XLM_BTC)");
         RegisterAsset(services, StellarAsset.Usdc, "USDC_USD = 1", "USDC_BTC = USD_BTC", "USDC_X = USDC_BTC * BTC_X");
         services.AddHostedService<StellarListener>();
@@ -40,6 +42,8 @@ public class Plugin : BaseBTCPayServerPlugin
         });
         services.AddSingleton(new DefaultRules(rateRules));
         services.AddDefaultPrettyName(asset.PaymentMethodId, asset.PrettyName);
+        // Testnet explorer for now; mainnet comes with the network switch.
+        services.AddTransactionLinkProvider(asset.PaymentMethodId, new DefaultTransactionLinkProvider("https://stellar.expert/explorer/testnet/tx/{0}"));
         services.AddSingleton(provider =>
             (IPaymentMethodHandler)ActivatorUtilities.CreateInstance(provider, typeof(StellarPaymentMethodHandler), asset));
         services.AddSingleton(provider =>

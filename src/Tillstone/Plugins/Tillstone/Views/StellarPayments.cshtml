@@ -1,0 +1,49 @@
+@using BTCPayServer.Services
+@using BTCPayServer.Services.Invoices
+@using Tillstone.Payments
+@model BTCPayServer.Models.InvoicingModels.InvoiceDetailsModel
+@inject DisplayFormatter DisplayFormatter
+@inject TransactionLinkProviders TransactionLinkProviders
+@inject PaymentMethodHandlerDictionary Handlers
+@{
+    var rows = Model.Payments
+        .Where(p => Handlers.TryGetValue(p.PaymentMethodId, out var h) && h is StellarPaymentMethodHandler)
+        .Select(p =>
+        {
+            var details = (StellarPaymentData)Handlers[p.PaymentMethodId].ParsePaymentDetails(p.Details);
+            var link = TransactionLinkProviders.GetTransactionLink(p.PaymentMethodId, details.TransactionHash);
+            return (Payment: p, Details: details, Link: link);
+        })
+        .ToList();
+}
+@if (rows.Count > 0)
+{
+    <section>
+        <h5>Stellar payments</h5>
+        <table class="table table-hover">
+            <thead>
+            <tr>
+                <th class="w-75px">Payment method</th>
+                <th class="w-175px">From</th>
+                <th class="text-nowrap">Transaction</th>
+                <th>Customer paid with</th>
+                <th class="w-150px text-end">Paid</th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var row in rows)
+            {
+                <tr>
+                    <td>@row.Payment.PaymentMethodId</td>
+                    <td><vc:truncate-center text="@row.Details.From" classes="truncate-center-id" /></td>
+                    <td><vc:truncate-center text="@row.Details.TransactionHash" link="@row.Link" classes="truncate-center-id" /></td>
+                    <td>@(string.IsNullOrEmpty(row.Details.PaidWith) ? "-" : row.Details.PaidWith)</td>
+                    <td class="payment-value text-end text-nowrap">
+                        <span data-sensitive class="text-success">@DisplayFormatter.Currency(row.Payment.Value, row.Payment.Currency)</span>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </section>
+}
