@@ -79,7 +79,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 
 - Each asset is a regular BTCPay payment method (`IPaymentMethodHandler`), registered like the Tether and Monero plugins do it.
 - BTCPay tracks the memo for each invoice, not the shared store address. If two invoices tracked the same address, BTCPay would switch the payment method off for the second one.
-- The listener keeps one Horizon cursor per store address, so it never reads a payment twice and keeps watching addresses after their invoices expire.
+- The listener keeps one Horizon cursor per store address, so it continues where it left off and keeps watching addresses after their invoices expire. If it reads a payment again after an error, BTCPay refuses the duplicate.
 - Each payment is stored with its Stellar operation id, so BTCPay refuses duplicates.
 - The plugin is built and packed the same way BTCPay's Plugin Builder does it (`dotnet publish`, then `BTCPayServer.PluginPacker`). The demo runs it inside the official `btcpayserver/btcpayserver:2.5.1` image.
 
