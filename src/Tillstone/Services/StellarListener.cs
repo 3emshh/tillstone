@@ -145,16 +145,27 @@ public class StellarListener(
             return;
 
         var transaction = payment.Transaction;
-        if (transaction is null || (transaction.MemoType != "text" && transaction.MemoType != "id"))
+        if (transaction is null)
             return;
+        if (transaction.MemoType != "text" && transaction.MemoType != "id")
+        {
+            LogUnmatched(asset, address, payment, $"memo type {transaction.MemoType}");
+            return;
+        }
         var memo = (transaction.MemoValue ?? "").Trim();
         if (memo.Length == 0)
+        {
+            LogUnmatched(asset, address, payment, "no memo");
             return;
+        }
 
         var pmi = asset.PaymentMethodId;
         var invoice = await invoiceRepository.GetInvoiceFromAddress(pmi, memo);
         if (invoice is null)
+        {
+            LogUnmatched(asset, address, payment, $"memo {memo} matches no invoice");
             return;
+        }
         var prompt = invoice.GetPaymentPrompt(pmi);
         if (prompt is null || prompt.Destination != address)
             return;
@@ -185,4 +196,10 @@ public class StellarListener(
         asset.Issuer.Length == 0
             ? payment.AssetType == "native"
             : payment.AssetCode == asset.Code && payment.AssetIssuer == asset.Issuer;
+
+    private void LogUnmatched(StellarAsset asset, string address, PaymentOperationResponse payment, string reason)
+    {
+        logger.LogWarning("Tillstone: payment of {Amount} {Currency} to {Address} in transaction {TransactionHash} was not matched to an invoice ({Reason})",
+            payment.Amount, asset.Code, address, payment.TransactionHash, reason);
+    }
 }

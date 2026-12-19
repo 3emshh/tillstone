@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using BTCPayServer.Data;
 using BTCPayServer.Payments;
@@ -29,7 +30,7 @@ public class StellarPaymentMethodHandler(StellarAsset asset) : IPaymentMethodHan
         if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(config.Address))
             throw new PaymentMethodUnavailableException("No valid Stellar address is configured for this store");
 
-        var memo = NewMemo();
+        var memo = MemoForInvoice(context.InvoiceEntity.Id);
         context.Prompt.Destination = config.Address;
         context.Prompt.PaymentMethodFee = 0;
         context.Prompt.Details = JObject.FromObject(new StellarPromptDetails { Memo = memo }, Serializer);
@@ -61,13 +62,14 @@ public class StellarPaymentMethodHandler(StellarAsset asset) : IPaymentMethodHan
     private StellarPaymentMethodConfig ParseConfig(JToken config) =>
         config.ToObject<StellarPaymentMethodConfig>(Serializer) ?? throw new FormatException($"Invalid {nameof(StellarPaymentMethodConfig)}");
 
-    internal static string NewMemo()
+    // One memo per invoice, the same for every Stellar asset, so a customer who copies the memo
+    // shown for one asset and pays with another asset is still matched to the right invoice.
+    internal static string MemoForInvoice(string invoiceId)
     {
-        ulong value;
-        do
-        {
-            value = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8), 0);
-        } while (value == 0);
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes("tillstone-memo:" + invoiceId));
+        var value = BitConverter.ToUInt64(hash, 0);
+        if (value == 0)
+            value = 1;
         return value.ToString(CultureInfo.InvariantCulture);
     }
 }

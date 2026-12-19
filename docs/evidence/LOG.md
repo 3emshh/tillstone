@@ -35,3 +35,8 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - The listener now reads each store address once and matches every payment to its asset (XLM or USDC), so the two assets never skip each other's payments.
 - The settings screen has a switch per asset and tells the merchant whether the account has a USDC trustline.
 - Test: a 1 USDC invoice was paid in transaction `8fbf52585bac93c6951cf3ef2762188aa1a4d5a3be987b807a739df64f67c017` and was marked Settled. An XLM invoice still settles after the change.
+
+### 2026-12-19: one memo per invoice, and unmatched payments are logged
+
+- Every invoice now has a single memo, derived from its invoice id, for all Stellar assets. A customer who copies the memo shown for XLM and pays in USDC is still matched to the right invoice. Test: a 1 USD invoice paid with 1 USDC in transaction `5e2aed1a8be10ff85f47f16bddde233a9f4976fb091af2df7f01f85b8918adc3` was marked Settled.
+- A payment to the store address that matches no invoice (no memo, an unknown memo, or a hash/return memo) is written to the log as a warning, so the merchant can see money that arrived without an invoice.
