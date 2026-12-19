@@ -17,3 +17,8 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - A listener polls Horizon testnet for payments to the store address, matches the memo to the invoice and records the payment in BTCPay Server.
 - Test: a 10 XLM invoice was paid on testnet in transaction `1a705c866af5b1c5d3de7e13c5061b65788748e33a7446919b1333585b2a0d61` and BTCPay marked it Settled. A payment with an unknown memo was ignored. An invoice paid only partly (2 of 5 XLM) stayed New with the additional status PaidPartial and 3 XLM due.
 - Test accounts and payments were made with `tools/Tillstone.TestPayer`.
+
+### 2026-12-19: Stellar checkout screen and late payments
+
+- The checkout now has its own Stellar screen: QR code (SEP-0007 link), store address, memo marked as required, amount, copy buttons that work with the keyboard, a warning about the memo, and an "Open in wallet" button.
+- The listener keeps watching every store address it has seen, so payments that arrive after an invoice expired are still recorded. Test: an invoice with a 1 minute expiry expired, was then paid 3 XLM in transaction `5a8399bd684939052672f52511933df71fdd953db755385275c53f922758873b`, and BTCPay showed Expired (PaidLate).

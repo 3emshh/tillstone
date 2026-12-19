@@ -69,15 +69,18 @@ public class StellarListener(
     {
         var pmi = asset.PaymentMethodId;
         var invoices = await invoiceRepository.GetMonitoredInvoices(pmi, cancellationToken);
+        var state = await settingsRepository.GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
+        // Keep watching every store address seen before, so a payment that arrives after its
+        // invoice expired is still recorded (BTCPay then marks the invoice as paid late).
         var addresses = invoices
             .Select(invoice => invoice.GetPaymentPrompt(pmi)?.Destination)
             .Where(destination => !string.IsNullOrEmpty(destination))
+            .Concat(state.Cursors.Keys)
             .Distinct()
             .ToList();
         if (addresses.Count == 0)
             return;
 
-        var state = await settingsRepository.GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
         var changed = false;
         foreach (var address in addresses)
         {
