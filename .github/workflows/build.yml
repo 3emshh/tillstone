@@ -1,0 +1,43 @@
+name: Build and test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout with the BTCPay Server submodule
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Run the unit tests
+        run: dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj
+
+      - name: Pack the plugin the way the Plugin Builder does
+        run: |
+          dotnet publish src/Tillstone/Tillstone.csproj -c Release -o "${{ github.workspace }}/out/publish"
+          dotnet run --project submodules/btcpayserver/BTCPayServer.PluginPacker/BTCPayServer.PluginPacker.csproj -- "${{ github.workspace }}/out/publish" Tillstone "${{ github.workspace }}/out/pack"
+          cp "$(find "${{ github.workspace }}/out/pack" -name Tillstone.btcpay)" "${{ github.workspace }}/out/Tillstone.btcpay"
+
+      - name: Upload the plugin file
+        uses: actions/upload-artifact@v7
+        with:
+          name: Tillstone-plugin
+          path: out/Tillstone.btcpay
+          if-no-files-found: error

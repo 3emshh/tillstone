@@ -1,5 +1,7 @@
 # Tillstone
 
+[![Build and test](https://github.com/3emshh/tillstone/actions/workflows/build.yml/badge.svg)](https://github.com/3emshh/tillstone/actions/workflows/build.yml)
+
 Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a store accept payments on the Stellar network, in XLM and in USDC. Payments go straight to the store's own Stellar account. Tillstone never asks for a secret key and never holds funds.
 
 > **Status:** hackathon build for Stellar Hacks: Full Orbit (December 2026). It runs on Stellar **testnet** only. Do not use it with real money yet.
@@ -108,6 +110,8 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 Build the plugin with `dotnet build src/Tillstone/Tillstone.csproj -c Debug`. To load it into a local BTCPay checkout for debugging, follow the plugin guide in `submodules/btcpayserver/docs/developers/plugins/`.
 
 Run the unit tests with `dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj`.
+
+On every push to main, GitHub Actions runs the unit tests and builds `Tillstone.btcpay` the same way the Plugin Builder does. The file can be downloaded from the run's artifacts.
 
 ## License
 
