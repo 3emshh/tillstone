@@ -1,0 +1,212 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using BTCPayServer.Services.Invoices;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Newtonsoft.Json.Linq;
+using StellarDotnetSdk.Accounts;
+using StellarDotnetSdk.Assets;
+using StellarDotnetSdk.Memos;
+using StellarDotnetSdk.Operations;
+using StellarDotnetSdk.Requests;
+using StellarDotnetSdk.Responses;
+using StellarDotnetSdk.Transactions;
+using Tillstone.Payments;
+using TimeBounds = StellarDotnetSdk.Transactions.TimeBounds;
+
+namespace Tillstone.Controllers;
+
+// Lets the checkout pay through a browser wallet such as Varial (formerly Freighter). The server builds
+// the unsigned transaction, the wallet signs it in the customer's browser, and the server submits it.
+// Tillstone never sees a secret key.
+[Area(Plugin.Area)]
+[AllowAnonymous]
+// Public checkout endpoints without a login, like BTCPay's own invoice status endpoint.
+[IgnoreAntiforgeryToken]
+[Route("tillstone/stellar/i/{invoiceId}")]
+public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network) : Controller
+{
+    public class BuildRequest
+    {
+        public string PaymentMethodId { get; set; }
+        public string From { get; set; }
+    }
+
+    public class SubmitRequest
+    {
+        public string PaymentMethodId { get; set; }
+        public string Xdr { get; set; }
+    }
+
+    [HttpPost("build")]
+    public async Task<IActionResult> Build(string invoiceId, [FromBody] BuildRequest request)
+    {
+        var (asset, prompt, memo, error) = await GetOpenPrompt(invoiceId, request?.PaymentMethodId);
+        if (error != null)
+            return BadRequest(new { error });
+        var from = (request.From ?? "").Trim();
+        if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(from))
+            return BadRequest(new { error = "The wallet did not give a valid Stellar address." });
+        var due = prompt.Calculate().Due;
+        if (due <= 0)
+            return BadRequest(new { error = "Nothing is due on this invoice." });
+
+        var server = new StellarDotnetSdk.Server(network.HorizonUrl);
+        AccountResponse account;
+        try
+        {
+            account = await server.Accounts.Account(from);
+        }
+        catch (HttpResponseException e) when (e.StatusCode == 404)
+        {
+            return BadRequest(new { error = $"This wallet account does not exist on Stellar {network.Name}." });
+        }
+        catch (Exception)
+        {
+            return BadRequest(new { error = "Could not reach Stellar to prepare the payment. Try again." });
+        }
+
+        var amount = Format(due);
+        var destination = KeyPair.FromAccountId(prompt.Destination);
+        var destAsset = ToSdkAsset(asset);
+        Operation operation;
+        string paysWith;
+        if (asset.Issuer.Length == 0 || HoldsEnough(account, asset, due))
+        {
+            operation = new PaymentOperation(destination, destAsset, amount);
+            paysWith = $"{amount} {asset.Code}";
+        }
+        else
+        {
+            // The customer has no (or not enough) of the asset: pay with XLM, converted on the Stellar DEX.
+            Page<PathResponse> paths;
+            try
+            {
+                paths = await server.PathStrictReceive
+                    .SourceAssets(new Asset[] { new AssetTypeNative() })
+                    .DestinationAsset(destAsset)
+                    .DestinationAmount(amount)
+                    .Execute();
+            }
+            catch (Exception)
+            {
+                return BadRequest(new { error = "Could not reach Stellar to find an XLM price. Try again." });
+            }
+            var best = paths.Records
+                .OrderBy(p => decimal.Parse(p.SourceAmount, CultureInfo.InvariantCulture))
+                .FirstOrDefault();
+            if (best is null)
+                return BadRequest(new { error = $"{asset.Code} cannot be bought with XLM on Stellar right now." });
+            // Allow 2% price movement between now and the moment the customer signs.
+            var sendMax = Format(RoundUp(decimal.Parse(best.SourceAmount, CultureInfo.InvariantCulture) * 1.02m));
+            operation = new PathPaymentStrictReceiveOperation(new AssetTypeNative(), sendMax, destination, destAsset, amount, best.Path.ToArray());
+            paysWith = $"at most {sendMax} XLM";
+        }
+
+        var transaction = new TransactionBuilder(account)
+            .AddOperation(operation)
+            .AddMemo(Memo.Text(memo))
+            .AddTimeBounds(new TimeBounds(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300))
+            .Build();
+        return Ok(new { xdr = transaction.ToUnsignedEnvelopeXdrBase64(), networkPassphrase = network.Passphrase, paysWith });
+    }
+
+    [HttpPost("submit")]
+    public async Task<IActionResult> Submit(string invoiceId, [FromBody] SubmitRequest request)
+    {
+        var (asset, prompt, memo, error) = await GetOpenPrompt(invoiceId, request?.PaymentMethodId);
+        if (error != null)
+            return BadRequest(new { error });
+        Transaction transaction;
+        try
+        {
+            transaction = Transaction.FromEnvelopeXdr(request.Xdr ?? "");
+        }
+        catch (Exception)
+        {
+            return BadRequest(new { error = "The signed transaction could not be read." });
+        }
+        if (!IsPaymentFor(transaction, prompt.Destination, ToSdkAsset(asset), memo))
+            return BadRequest(new { error = "This transaction is not the payment for this invoice." });
+
+        SubmitTransactionResponse result;
+        try
+        {
+            result = await new StellarDotnetSdk.Server(network.HorizonUrl).SubmitTransaction(transaction);
+        }
+        catch (Exception)
+        {
+            return BadRequest(new { error = "Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet." });
+        }
+        if (result is { IsSuccess: true })
+            return Ok(new { hash = result.Hash });
+        var codes = result?.SubmitTransactionResponseExtras?.ExtrasResultCodes;
+        var reason = codes is null
+            ? "unknown error"
+            : string.Join(", ", new[] { codes.TransactionResultCode }
+                .Concat(codes.OperationsResultCodes ?? new())
+                .Where(c => !string.IsNullOrEmpty(c)));
+        return BadRequest(new { error = $"Stellar refused the payment ({reason})." });
+    }
+
+    // True when the transaction is a payment for this invoice: one payment or path payment of the invoice
+    // asset to the store address, with the invoice memo. The amount is not checked here: BTCPay books a
+    // smaller amount as a partial payment, and an exact check could fail after another partial payment.
+    internal static bool IsPaymentFor(Transaction transaction, string destination, Asset asset, string memo)
+    {
+        if (transaction.Operations.Length != 1)
+            return false;
+        var operation = transaction.Operations[0];
+        string to;
+        Asset received;
+        if (operation is PaymentOperation payment)
+        {
+            to = payment.Destination.AccountId;
+            received = payment.Asset;
+        }
+        else if (operation is PathPaymentStrictReceiveOperation pathPayment)
+        {
+            to = pathPayment.Destination.AccountId;
+            received = pathPayment.DestAsset;
+        }
+        else
+        {
+            return false;
+        }
+        return to == destination
+               && received.CanonicalName() == asset.CanonicalName()
+               && transaction.Memo is MemoText text
+               && text.MemoTextValue == memo;
+    }
+
+    private async Task<(StellarAsset Asset, PaymentPrompt Prompt, string Memo, string Error)> GetOpenPrompt(
+        string invoiceId, string paymentMethodId)
+    {
+        var asset = network.Assets.FirstOrDefault(a => a.PaymentMethodId.ToString() == paymentMethodId);
+        if (asset is null)
+            return (null, null, null, "Unknown Stellar payment method.");
+        var invoice = await invoiceRepository.GetInvoice(invoiceId);
+        if (invoice is null || invoice.Status != BTCPayServer.Client.Models.InvoiceStatus.New)
+            return (null, null, null, "This invoice is not open for payment.");
+        var prompt = invoice.GetPaymentPrompt(asset.PaymentMethodId);
+        var memo = prompt?.Details?.Value<string>("memo");
+        if (prompt is null || string.IsNullOrEmpty(prompt.Destination) || string.IsNullOrEmpty(memo))
+            return (null, null, null, $"This invoice cannot be paid in {asset.Code} on Stellar.");
+        return (asset, prompt, memo, null);
+    }
+
+    private static Asset ToSdkAsset(StellarAsset asset) =>
+        asset.Issuer.Length == 0
+            ? new AssetTypeNative()
+            : new AssetTypeCreditAlphaNum4(asset.Code, asset.Issuer);
+
+    private static bool HoldsEnough(AccountResponse account, StellarAsset asset, decimal due) =>
+        account.Balances.Any(b => b.AssetCode == asset.Code && b.AssetIssuer == asset.Issuer
+                                  && decimal.Parse(b.BalanceString, CultureInfo.InvariantCulture) >= due);
+
+    private static decimal RoundUp(decimal value) => decimal.Ceiling(value * 10_000_000m) / 10_000_000m;
+
+    private static string Format(decimal value) => value.ToString("0.#######", CultureInfo.InvariantCulture);
+}

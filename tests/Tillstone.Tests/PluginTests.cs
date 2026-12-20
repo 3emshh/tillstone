@@ -1,6 +1,12 @@
 using System.Globalization;
 using Tillstone.Payments;
 using Tillstone.Services;
+using StellarDotnetSdk.Accounts;
+using StellarDotnetSdk.Assets;
+using StellarDotnetSdk.Memos;
+using StellarDotnetSdk.Operations;
+using StellarDotnetSdk.Transactions;
+using Tillstone.Controllers;
 
 namespace Tillstone.Tests;
 
@@ -138,6 +144,8 @@ public class StellarNetworkTests
         var mainnet = StellarNetwork.Mainnet;
         Assert.Equal("https://horizon.stellar.org", mainnet.HorizonUrl);
         Assert.Equal("https://stellar.expert/explorer/public/tx/{0}", mainnet.ExplorerTxUrl);
+        Assert.Equal("Public Global Stellar Network ; September 2015", mainnet.Passphrase);
+        Assert.Equal("Test SDF Network ; September 2015", StellarNetwork.Testnet.Passphrase);
         Assert.True(mainnet.Usdc.Matches("credit_alphanum4", "USDC", "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"));
         // Testnet USDC must never count as a payment on mainnet.
         Assert.False(mainnet.Usdc.Matches("credit_alphanum4", "USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"));
@@ -148,5 +156,39 @@ public class StellarNetworkTests
     {
         Assert.Equal(StellarNetwork.Testnet.Usdc.PaymentMethodId, StellarNetwork.Mainnet.Usdc.PaymentMethodId);
         Assert.Equal(new[] { "XLM-STELLAR", "USDC-STELLAR" }, StellarNetwork.Mainnet.Assets.Select(a => a.PaymentMethodId.ToString()));
+    }
+}
+
+public class WalletPaymentTests
+{
+    private const string Store = "GB2PI5GVFAWUYQ3MEWO5N5LVSRBFNN3XLM5QU6AMNJ37T6RW74GBSI2U";
+    private const string Customer = "GAE6LG7QARAL2RXXBBLC7EHGXMUR7A3GHJXKB7AKTQWRRPPGT3DIUKF3";
+    private static readonly Asset Usdc = new AssetTypeCreditAlphaNum4("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
+
+    private static Transaction BuildTransaction(string memo, params Operation[] operations)
+    {
+        var builder = new TransactionBuilder(new Account(Customer, 1L));
+        foreach (var operation in operations)
+            builder.AddOperation(operation);
+        return builder.AddMemo(Memo.Text(memo)).Build();
+    }
+
+    [Fact]
+    public void AcceptsThePaymentForTheInvoice()
+    {
+        var payment = new PaymentOperation(KeyPair.FromAccountId(Store), Usdc, "1");
+        var pathPayment = new PathPaymentStrictReceiveOperation(new AssetTypeNative(), "5", KeyPair.FromAccountId(Store), Usdc, "1", null);
+        Assert.True(UIStellarWalletController.IsPaymentFor(BuildTransaction("123", payment), Store, Usdc, "123"));
+        Assert.True(UIStellarWalletController.IsPaymentFor(BuildTransaction("123", pathPayment), Store, Usdc, "123"));
+    }
+
+    [Fact]
+    public void RefusesAnyOtherTransaction()
+    {
+        var payment = new PaymentOperation(KeyPair.FromAccountId(Store), Usdc, "1");
+        Assert.False(UIStellarWalletController.IsPaymentFor(BuildTransaction("999", payment), Store, Usdc, "123")); // other memo
+        Assert.False(UIStellarWalletController.IsPaymentFor(BuildTransaction("123", payment), Customer, Usdc, "123")); // other address
+        Assert.False(UIStellarWalletController.IsPaymentFor(BuildTransaction("123", payment), Store, new AssetTypeNative(), "123")); // other asset
+        Assert.False(UIStellarWalletController.IsPaymentFor(BuildTransaction("123", payment, payment), Store, Usdc, "123")); // two operations
     }
 }

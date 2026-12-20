@@ -146,12 +146,29 @@ if (args.Length >= 8 && args[0] == "pay-path")
     Console.WriteLine($"Path payment failed: {result?.ResultXdr}");
     return 1;
 }
+if (args.Length >= 3 && args[0] == "sign")
+{
+    // Signs an unsigned transaction (base64 XDR) the way a browser wallet would, and prints the signed XDR.
+    var keys = LoadKeys(keysPath);
+    if (!keys.TryGetValue(args[1], out var seed))
+    {
+        Console.WriteLine($"Unknown account '{args[1]}'. Run new-account first.");
+        return 1;
+    }
+
+    var transaction = Transaction.FromEnvelopeXdr(args[2]);
+    transaction.Sign(KeyPair.FromSecretSeed(seed), Network.Test());
+    Console.WriteLine(transaction.ToEnvelopeXdrBase64());
+    return 0;
+}
+
 Console.WriteLine("Usage:");
 Console.WriteLine("  new-account <name>");
 Console.WriteLine("  address <name>");
 Console.WriteLine("  trust <name> USDC");
 Console.WriteLine("  pay <from-name> <destination-G-address> <amount> <memo> [XLM|USDC]");
 Console.WriteLine("  pay-path <from-name> <destination-G-address> <dest-amount> <memo> <dest-asset> <send-asset> <send-max>");
+Console.WriteLine("  sign <name> <unsigned-transaction-xdr>");
 return 1;
 
 static Dictionary<string, string> LoadKeys(string path) =>

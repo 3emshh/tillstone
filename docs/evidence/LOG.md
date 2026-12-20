@@ -66,3 +66,9 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - Tillstone now uses Stellar mainnet when BTCPay runs on mainnet and Stellar testnet otherwise, the same way BTCPay's Bitcoin support and the Monero plugin pick their block explorer. Horizon URL, StellarExpert link and the Circle USDC issuer come from that choice.
 - Testnet, in the demo (BTCPay on regtest): invoice Gj5MHJFpfHLi4E2UG9fcic paid in transaction 472d198425ad97e00620d0ebbab659f21a0c16007a0470c435e596926d75b992, with a testnet StellarExpert link.
 - Mainnet, in a separate temporary BTCPay with BTCPAY_NETWORK=mainnet, no money sent: GAOMZIKBKHYOBRMUHT3AU7GAG3SVF47BJM25DGKSGMSXYWRUW65CSHQX (exists only on mainnet) was found, GCDXOEKVYVDAKNYSUI4AE6HSPFLOUUEZ64OLDOAMCOD5DFY6ZQ2HXZPW (exists only on testnet) was not, and the listener got Not Found for it from mainnet Horizon.
+
+### 2026-12-20: paying from a browser wallet, server side
+
+- Two public endpoints for the checkout: build makes the unsigned transaction for the customer's wallet (a plain payment, or a path payment from XLM when the customer holds none of the invoice asset), and submit relays the signed transaction to Stellar only if it pays this invoice: one operation, the store address, the invoice asset and the invoice memo. Tillstone never sees a secret key.
+- Tested in the demo with the test tool signing in place of a wallet. XLM invoice Fs6mqaBe83fK4sx1FCrjPh paid in transaction 315f4d66b16a98f88cfdeecdbaf6d40f969ce020699426917ba867a7dedff6ed. USDC invoice 6VyAXR8otRKr1sK8fYaj1G paid with XLM through a path payment in transaction 27af4deb7ce6bca50e07b58b5e87ff61a0a40e5e183a94f2d0699bc95eb0dcb4.
+- Refused as expected: a signed payment for another invoice, a build for a settled invoice, and a wallet account that does not exist on testnet.
