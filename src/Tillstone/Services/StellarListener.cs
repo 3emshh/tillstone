@@ -36,6 +36,9 @@ public class StellarListener(
     private const string StateKey = "Tillstone.StellarListenerState";
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
+    // Addresses that could not be read on the last poll, so the warning is logged once and not every 5 seconds.
+    private readonly HashSet<string> failingAddresses = new();
+
     // A payment to the store as the listener sees it, whatever the Stellar operation type.
     // PaidWith is set only for path payments.
     private sealed record IncomingPayment(OperationResponse Operation, string From, string To,
@@ -94,8 +97,22 @@ public class StellarListener(
         foreach (var address in addresses)
         {
             state.Cursors.TryGetValue(address, out var cursor);
-            // One read per address; each payment is matched to its asset below.
-            var newCursor = await ProcessAddress(server, address, cursor, cancellationToken);
+            string newCursor;
+            try
+            {
+                // One read per address; each payment is matched to its asset below.
+                newCursor = await ProcessAddress(server, address, cursor, cancellationToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // One address that cannot be read, for example a store address that is not funded yet
+                // (Horizon answers 404), must not stop the payments of every other address.
+                if (failingAddresses.Add(address))
+                    logger.LogWarning("Tillstone: could not read payments for {Address}, will keep trying: {Error}", address, e.Message);
+                continue;
+            }
+            if (failingAddresses.Remove(address))
+                logger.LogInformation("Tillstone: payments for {Address} can be read again", address);
             if (newCursor != null && newCursor != cursor)
             {
                 state.Cursors[address] = newCursor;

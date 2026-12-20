@@ -55,3 +55,8 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 ### 2026-12-19: Stellar payments on the invoice page
 
 - The invoice details page now has a "Stellar payments" table: payment method, sender, transaction (linked to StellarExpert testnet), what the customer paid with for path payments, and the amount. Checked on the path payment invoice from the previous entry: it shows 0.4516597 XLM paid for 1 USDC.
+
+### 2026-12-20: one unreadable address no longer blocks other stores
+
+- Before this change, one store address that Horizon could not read (an unfunded account gives 404) stopped the whole polling round, so payments to other stores were not picked up. Now that address is skipped with one warning, and the other addresses are still handled.
+- Checked in the demo with a second store set to an unfunded testnet address: one warning in the log, and an XLM invoice in the demo store still settled. Invoice and transaction: `WALF1YDJf2FKVJ2VR7yt2Q`, `b82dd465b712efb82998958f88fd896e164160f9b82b5caa9187e1005aa3cf87`.
