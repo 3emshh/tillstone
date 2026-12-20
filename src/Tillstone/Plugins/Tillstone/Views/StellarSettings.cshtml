@@ -1,4 +1,5 @@
 @model Tillstone.Controllers.StellarSettingsViewModel
+@inject Tillstone.Payments.StellarNetwork Network
 @{
     ViewData.SetLayoutModel(new LayoutModel("TillstoneStellar", "Stellar"));
 }
@@ -11,7 +12,14 @@
 <div class="row">
     <div class="col-xl-8 col-xxl-constrain">
         <p>Customers pay straight into your own Stellar account. Tillstone never asks for or stores a secret key. Every invoice gets its own memo, so all invoices can share this one address.</p>
-        <div class="alert alert-warning" role="note">This version watches Stellar <strong>testnet</strong> only.</div>
+        @if (Network == Tillstone.Payments.StellarNetwork.Mainnet)
+        {
+            <div class="alert alert-warning" role="note" id="TillstoneNetworkNote">Stellar <strong>mainnet</strong>: these are real payments. Tillstone is a hackathon build and has not had a security review yet.</div>
+        }
+        else
+        {
+            <div class="alert alert-warning" role="note" id="TillstoneNetworkNote">This BTCPay Server runs on a test network, so Tillstone uses Stellar <strong>testnet</strong>. Test coins only.</div>
+        }
         <form method="post">
             <div class="form-group mb-3">
                 <label asp-for="Address" class="form-label"></label>
@@ -21,15 +29,15 @@
             </div>
             @if (Model.AccountFound == true)
             {
-                <p class="text-success" id="TillstoneAccountFound">This account exists on Stellar testnet.</p>
+                <p class="text-success" id="TillstoneAccountFound">This account exists on Stellar @Network.Name.</p>
             }
             else if (Model.AccountFound == false)
             {
-                <p class="text-danger" id="TillstoneAccountMissing">This account was not found on Stellar testnet. It has to exist (be funded) before it can receive payments.</p>
+                <p class="text-danger" id="TillstoneAccountMissing">This account was not found on Stellar @Network.Name. It has to exist (be funded) before it can receive payments.</p>
             }
             else if (Model.AccountCheckFailed)
             {
-                <p class="text-warning" id="TillstoneAccountCheckFailed">Could not reach Stellar testnet to check this account. Try again later.</p>
+                <p class="text-warning" id="TillstoneAccountCheckFailed">Could not reach Stellar @Network.Name to check this account. Try again later.</p>
             }
             <div class="d-flex align-items-center mb-3">
                 <input asp-for="XlmEnabled" type="checkbox" class="btcpay-toggle me-3" />
@@ -45,7 +53,7 @@
             }
             else if (Model.AccountFound == true && Model.HasUsdcTrustline == false)
             {
-                <p class="text-warning small mb-4" id="TillstoneUsdcNoTrustline">This account cannot receive USDC yet. Add a trustline in your wallet for asset USDC, issuer GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5.</p>
+                <p class="text-warning small mb-4" id="TillstoneUsdcNoTrustline">This account cannot receive USDC yet. Add a trustline in your wallet for asset USDC, issuer @Network.Usdc.Issuer.</p>
             }
             else
             {

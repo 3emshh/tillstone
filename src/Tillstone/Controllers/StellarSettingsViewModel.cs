@@ -10,7 +10,7 @@ public class StellarSettingsViewModel
     [Display(Name = "Accept XLM")]
     public bool XlmEnabled { get; set; }
 
-    [Display(Name = "Accept USDC (Circle, testnet)")]
+    [Display(Name = "Accept USDC (Circle)")]
     public bool UsdcEnabled { get; set; }
 
     public bool? AccountFound { get; set; }

@@ -22,15 +22,21 @@ public class Plugin : BaseBTCPayServerPlugin
 
     public override void Execute(IServiceCollection services)
     {
+        // Follow BTCPay Server's own network, as its Bitcoin support and the Monero plugin do.
+        var chain = ((BTCPayServer.Plugins.PluginServiceCollection)services).BootstrapServices
+            .GetRequiredService<NBXplorer.NBXplorerNetworkProvider>().NetworkType;
+        var network = chain == NBitcoin.ChainName.Mainnet ? StellarNetwork.Mainnet : StellarNetwork.Testnet;
+        services.AddSingleton(network);
+
         services.AddUIExtension("checkout-end", $"{ViewsDirectory}/StellarCheckout.cshtml");
         services.AddUIExtension("store-wallets-nav", $"{ViewsDirectory}/StellarNav.cshtml");
         services.AddUIExtension("store-invoices-payments", $"{ViewsDirectory}/StellarPayments.cshtml");
-        RegisterAsset(services, StellarAsset.Xlm, "XLM_X = XLM_BTC * BTC_X", "XLM_BTC = kraken(XLM_BTC)");
-        RegisterAsset(services, StellarAsset.Usdc, "USDC_USD = 1", "USDC_BTC = USD_BTC", "USDC_X = USDC_BTC * BTC_X");
+        RegisterAsset(services, network, network.Xlm, "XLM_X = XLM_BTC * BTC_X", "XLM_BTC = kraken(XLM_BTC)");
+        RegisterAsset(services, network, network.Usdc, "USDC_USD = 1", "USDC_BTC = USD_BTC", "USDC_X = USDC_BTC * BTC_X");
         services.AddHostedService<StellarListener>();
     }
 
-    private static void RegisterAsset(IServiceCollection services, StellarAsset asset, params string[] rateRules)
+    private static void RegisterAsset(IServiceCollection services, StellarNetwork network, StellarAsset asset, params string[] rateRules)
     {
         services.AddCurrencyData(new CurrencyData
         {
@@ -42,8 +48,7 @@ public class Plugin : BaseBTCPayServerPlugin
         });
         services.AddSingleton(new DefaultRules(rateRules));
         services.AddDefaultPrettyName(asset.PaymentMethodId, asset.PrettyName);
-        // Testnet explorer for now; mainnet comes with the network switch.
-        services.AddTransactionLinkProvider(asset.PaymentMethodId, new DefaultTransactionLinkProvider("https://stellar.expert/explorer/testnet/tx/{0}"));
+        services.AddTransactionLinkProvider(asset.PaymentMethodId, new DefaultTransactionLinkProvider(network.ExplorerTxUrl));
         services.AddSingleton(provider =>
             (IPaymentMethodHandler)ActivatorUtilities.CreateInstance(provider, typeof(StellarPaymentMethodHandler), asset));
         services.AddSingleton(provider =>

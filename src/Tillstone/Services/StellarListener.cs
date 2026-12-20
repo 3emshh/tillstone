@@ -22,17 +22,18 @@ public class StellarListenerState
     public Dictionary<string, string> Cursors { get; set; } = new();
 }
 
-// Testnet only for now. Polls Horizon for payments to each store address (plain payments and
-// path payments), matches them to an invoice through the memo and asset, and records them in BTCPay.
+// Polls Horizon for payments to each store address (plain payments and path payments), matches them
+// to an invoice through the memo and asset, and records them in BTCPay. The Stellar network follows
+// BTCPay's own network, see StellarNetwork.
 public class StellarListener(
     ISettingsRepository settingsRepository,
     InvoiceRepository invoiceRepository,
     PaymentService paymentService,
     PaymentMethodHandlerDictionary handlers,
     EventAggregator eventAggregator,
+    StellarNetwork network,
     ILogger<StellarListener> logger) : BackgroundService
 {
-    public const string HorizonUrl = "https://horizon-testnet.stellar.org";
     private const string StateKey = "Tillstone.StellarListenerState";
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
@@ -46,7 +47,7 @@ public class StellarListener(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var server = new StellarDotnetSdk.Server(HorizonUrl);
+        var server = new StellarDotnetSdk.Server(network.HorizonUrl);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -79,7 +80,7 @@ public class StellarListener(
         // Keep watching every store address seen before, so a payment that arrives after its
         // invoice expired is still recorded (BTCPay then marks the invoice as paid late).
         var addresses = new HashSet<string>(state.Cursors.Keys);
-        foreach (var asset in StellarAsset.All)
+        foreach (var asset in network.Assets)
         {
             var pmi = asset.PaymentMethodId;
             var invoices = await invoiceRepository.GetMonitoredInvoices(pmi, cancellationToken);
@@ -151,7 +152,7 @@ public class StellarListener(
             var incoming = ToIncoming(record);
             if (incoming != null)
             {
-                var asset = StellarAsset.All.FirstOrDefault(a => Matches(a, incoming));
+                var asset = network.Assets.FirstOrDefault(a => Matches(a, incoming));
                 if (asset != null)
                     await HandlePayment(asset, address, incoming);
             }

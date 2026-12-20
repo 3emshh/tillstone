@@ -69,8 +69,8 @@ public class StellarAssetTests
     [Fact]
     public void PaymentMethodIds()
     {
-        Assert.Equal("XLM-STELLAR", StellarAsset.Xlm.PaymentMethodId.ToString());
-        Assert.Equal("USDC-STELLAR", StellarAsset.Usdc.PaymentMethodId.ToString());
+        Assert.Equal("XLM-STELLAR", StellarNetwork.Testnet.Xlm.PaymentMethodId.ToString());
+        Assert.Equal("USDC-STELLAR", StellarNetwork.Testnet.Usdc.PaymentMethodId.ToString());
     }
 
     [Theory]
@@ -80,8 +80,8 @@ public class StellarAssetTests
     [InlineData("credit_alphanum4", "EURC", UsdcIssuer, false, false)]
     public void RecognisesTheAssetHorizonReports(string assetType, string? assetCode, string? assetIssuer, bool isXlm, bool isUsdc)
     {
-        Assert.Equal(isXlm, StellarAsset.Xlm.Matches(assetType, assetCode, assetIssuer));
-        Assert.Equal(isUsdc, StellarAsset.Usdc.Matches(assetType, assetCode, assetIssuer));
+        Assert.Equal(isXlm, StellarNetwork.Testnet.Xlm.Matches(assetType, assetCode, assetIssuer));
+        Assert.Equal(isUsdc, StellarNetwork.Testnet.Usdc.Matches(assetType, assetCode, assetIssuer));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public class PaymentLinkTests
     {
         Assert.Equal(
             $"web+stellar:pay?destination={Destination}&amount=10&memo=519431945115436934&memo_type=MEMO_TEXT",
-            StellarPaymentLinkExtension.BuildLink(StellarAsset.Xlm, Destination, 10m, "519431945115436934"));
+            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet.Xlm, Destination, 10m, "519431945115436934"));
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public class PaymentLinkTests
     {
         Assert.Equal(
             $"web+stellar:pay?destination={Destination}&amount=1&asset_code=USDC&asset_issuer=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5&memo=10493967583385401184&memo_type=MEMO_TEXT",
-            StellarPaymentLinkExtension.BuildLink(StellarAsset.Usdc, Destination, 1.0000000m, "10493967583385401184"));
+            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet.Usdc, Destination, 1.0000000m, "10493967583385401184"));
     }
 
     [Fact]
@@ -121,11 +121,32 @@ public class PaymentLinkTests
             CultureInfo.CurrentCulture = new CultureInfo("nl-BE");
             Assert.Equal(
                 $"web+stellar:pay?destination={Destination}&amount=0.4516597",
-                StellarPaymentLinkExtension.BuildLink(StellarAsset.Xlm, Destination, 0.45165974m, ""));
+                StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet.Xlm, Destination, 0.45165974m, ""));
         }
         finally
         {
             CultureInfo.CurrentCulture = previous;
         }
+    }
+}
+
+public class StellarNetworkTests
+{
+    [Fact]
+    public void MainnetUsesCircleMainnetUsdcAndThePublicExplorer()
+    {
+        var mainnet = StellarNetwork.Mainnet;
+        Assert.Equal("https://horizon.stellar.org", mainnet.HorizonUrl);
+        Assert.Equal("https://stellar.expert/explorer/public/tx/{0}", mainnet.ExplorerTxUrl);
+        Assert.True(mainnet.Usdc.Matches("credit_alphanum4", "USDC", "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"));
+        // Testnet USDC must never count as a payment on mainnet.
+        Assert.False(mainnet.Usdc.Matches("credit_alphanum4", "USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"));
+    }
+
+    [Fact]
+    public void SamePaymentMethodIdsOnBothNetworks()
+    {
+        Assert.Equal(StellarNetwork.Testnet.Usdc.PaymentMethodId, StellarNetwork.Mainnet.Usdc.PaymentMethodId);
+        Assert.Equal(new[] { "XLM-STELLAR", "USDC-STELLAR" }, StellarNetwork.Mainnet.Assets.Select(a => a.PaymentMethodId.ToString()));
     }
 }

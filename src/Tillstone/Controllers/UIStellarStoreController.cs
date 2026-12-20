@@ -20,20 +20,20 @@ namespace Tillstone.Controllers;
 [Route("stores/{storeId}/tillstone/stellar")]
 [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [Authorize(Policy = Policies.CanModifyStoreSettings, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
-public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers) : Controller
+public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network) : Controller
 {
     [HttpGet("")]
     public async Task<IActionResult> Settings(string storeId)
     {
         var store = HttpContext.GetStoreData();
         var blob = store.GetStoreBlob();
-        var xlm = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(StellarAsset.Xlm.PaymentMethodId, handlers);
-        var usdc = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(StellarAsset.Usdc.PaymentMethodId, handlers);
+        var xlm = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(network.Xlm.PaymentMethodId, handlers);
+        var usdc = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(network.Usdc.PaymentMethodId, handlers);
         var vm = new StellarSettingsViewModel
         {
             Address = xlm?.Address ?? usdc?.Address ?? "",
-            XlmEnabled = xlm != null && !blob.IsExcluded(StellarAsset.Xlm.PaymentMethodId),
-            UsdcEnabled = usdc != null && !blob.IsExcluded(StellarAsset.Usdc.PaymentMethodId)
+            XlmEnabled = xlm != null && !blob.IsExcluded(network.Xlm.PaymentMethodId),
+            UsdcEnabled = usdc != null && !blob.IsExcluded(network.Usdc.PaymentMethodId)
         };
         await CheckAccount(vm);
         return View("StellarSettings", vm);
@@ -60,7 +60,7 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         }
 
         var blob = store.GetStoreBlob();
-        foreach (var (asset, enabled) in new[] { (StellarAsset.Xlm, vm.XlmEnabled), (StellarAsset.Usdc, vm.UsdcEnabled) })
+        foreach (var (asset, enabled) in new[] { (network.Xlm, vm.XlmEnabled), (network.Usdc, vm.UsdcEnabled) })
         {
             store.SetPaymentMethodConfig(handlers[asset.PaymentMethodId], new StellarPaymentMethodConfig { Address = vm.Address });
             blob.SetExcluded(asset.PaymentMethodId, !enabled);
@@ -76,18 +76,18 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         return RedirectToAction(nameof(Settings), new { storeId });
     }
 
-    // Testnet only for now: does the account exist, and can it hold Circle USDC?
-    private static async Task CheckAccount(StellarSettingsViewModel vm)
+    // Does the account exist on this Stellar network, and can it hold Circle USDC?
+    private async Task CheckAccount(StellarSettingsViewModel vm)
     {
         if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(vm.Address))
             return;
         try
         {
-            var server = new StellarDotnetSdk.Server(StellarListener.HorizonUrl);
+            var server = new StellarDotnetSdk.Server(network.HorizonUrl);
             var account = await server.Accounts.Account(vm.Address);
             vm.AccountFound = true;
             vm.HasUsdcTrustline = account.Balances.Any(b =>
-                b.AssetCode == StellarAsset.Usdc.Code && b.AssetIssuer == StellarAsset.Usdc.Issuer);
+                b.AssetCode == network.Usdc.Code && b.AssetIssuer == network.Usdc.Issuer);
         }
         catch (StellarDotnetSdk.Requests.HttpResponseException e) when (e.StatusCode == 404)
         {

@@ -60,3 +60,9 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 
 - Before this change, one store address that Horizon could not read (an unfunded account gives 404) stopped the whole polling round, so payments to other stores were not picked up. Now that address is skipped with one warning, and the other addresses are still handled.
 - Checked in the demo with a second store set to an unfunded testnet address: one warning in the log, and an XLM invoice in the demo store still settled. Invoice and transaction: `WALF1YDJf2FKVJ2VR7yt2Q`, `b82dd465b712efb82998958f88fd896e164160f9b82b5caa9187e1005aa3cf87`.
+
+### 2026-12-20: Stellar network follows BTCPay's network
+
+- Tillstone now uses Stellar mainnet when BTCPay runs on mainnet and Stellar testnet otherwise, the same way BTCPay's Bitcoin support and the Monero plugin pick their block explorer. Horizon URL, StellarExpert link and the Circle USDC issuer come from that choice.
+- Testnet, in the demo (BTCPay on regtest): invoice Gj5MHJFpfHLi4E2UG9fcic paid in transaction 472d198425ad97e00620d0ebbab659f21a0c16007a0470c435e596926d75b992, with a testnet StellarExpert link.
+- Mainnet, in a separate temporary BTCPay with BTCPAY_NETWORK=mainnet, no money sent: GAOMZIKBKHYOBRMUHT3AU7GAG3SVF47BJM25DGKSGMSXYWRUW65CSHQX (exists only on mainnet) was found, GCDXOEKVYVDAKNYSUI4AE6HSPFLOUUEZ64OLDOAMCOD5DFY6ZQ2HXZPW (exists only on testnet) was not, and the listener got Not Found for it from mainnet Horizon.
