@@ -15,3 +15,6 @@
 # Denote all files that are truly binary and should not be modified.
 *.png binary
 *.jpg binary
+
+# Keep third-party minified files byte for byte, so their published SHA-256 stays valid.
+*.min.js -text

@@ -35,15 +35,83 @@
             Always include the memo. Without it, the payment cannot be matched to this invoice.
         </div>
         <a v-if="model.invoiceBitcoinUrl" class="btn btn-primary rounded-pill w-100 mt-3" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">Open in wallet</a>
+        <div v-if="walletAvailable" class="mt-2">
+            <button type="button" class="btn btn-secondary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy" v-on:click="payWithWallet" v-text="walletBusy ? 'Waiting for your wallet...' : 'Pay with Varial'"></button>
+            <p v-if="walletMessage" class="small text-center mt-2 mb-0" :class="walletError ? 'text-danger' : 'text-muted'" v-text="walletMessage" id="TillstoneWalletMessage"></p>
+        </div>
     </div>
 </template>
 
+<script src="~/Resources/tillstone/varial-sdk-7.0.0.min.js"></script>
 <script>
-    Vue.component("TillstoneStellarCheckoutBody", {
-        props: ['model', 'nfcSupported', 'nfcScanning', 'nfcErrorMessage', 'nfcWarningMessage'],
-        template: "#tillstone-stellar-checkout-body",
-        components: {
-            qrcode: VueQrcode
+    (function () {
+        // BTCPay's checkout page defines window.exports, so the SDK registers itself there instead of on window.
+        window.freighterApi = window.freighterApi || (window.exports && window.exports.freighterApi);
+        const walletApiBase = "@Url.Content("~/tillstone/stellar/i/")";
+
+        async function postJson(url, body) {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok)
+                throw new Error(data.error || `Request failed (${response.status}).`);
+            return data;
         }
-    });
+
+        Vue.component("TillstoneStellarCheckoutBody", {
+            props: ['model', 'nfcSupported', 'nfcScanning', 'nfcErrorMessage', 'nfcWarningMessage'],
+            template: "#tillstone-stellar-checkout-body",
+            components: {
+                qrcode: VueQrcode
+            },
+            data() {
+                return { walletAvailable: false, walletBusy: false, walletMessage: "", walletError: false };
+            },
+            async mounted() {
+                // Show the button only when the Varial (formerly Freighter) extension answers.
+                const api = window.freighterApi;
+                if (!api)
+                    return;
+                try {
+                    const status = await api.isConnected();
+                    this.walletAvailable = !!(status && status.isConnected);
+                } catch (e) {
+                    this.walletAvailable = false;
+                }
+            },
+            methods: {
+                async payWithWallet() {
+                    const api = window.freighterApi;
+                    const url = walletApiBase + encodeURIComponent(this.model.invoiceId);
+                    const paymentMethodId = this.model.paymentMethodId;
+                    this.walletBusy = true;
+                    this.walletError = false;
+                    this.walletMessage = "";
+                    try {
+                        const access = await api.requestAccess();
+                        if (access.error || !access.address)
+                            throw new Error((access.error && access.error.message) || "The wallet did not share an address.");
+                        const build = await postJson(url + "/build", { paymentMethodId, from: access.address });
+                        const details = await api.getNetworkDetails();
+                        if (!details.error && details.networkPassphrase && details.networkPassphrase !== build.networkPassphrase)
+                            throw new Error(`Your wallet is on ${details.network}. Switch it to the network of this store and try again.`);
+                        this.walletMessage = `Approve the payment in your wallet: ${build.paysWith}.`;
+                        const signed = await api.signTransaction(build.xdr, { networkPassphrase: build.networkPassphrase, address: access.address });
+                        if (signed.error || !signed.signedTxXdr)
+                            throw new Error((signed.error && signed.error.message) || "The payment was not approved in the wallet.");
+                        await postJson(url + "/submit", { paymentMethodId, xdr: signed.signedTxXdr });
+                        this.walletMessage = "Payment sent. This page updates as soon as Stellar confirms it.";
+                    } catch (e) {
+                        this.walletError = true;
+                        this.walletMessage = e.message;
+                    } finally {
+                        this.walletBusy = false;
+                    }
+                }
+            }
+        });
+    })();
 </script>

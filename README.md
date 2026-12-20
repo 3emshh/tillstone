@@ -14,6 +14,7 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 - The checkout shows a QR code with a SEP-0007 payment link, plus the address, the memo and the amount, each with a copy button that also works from the keyboard.
 - A background listener polls Horizon every 5 seconds, matches each payment to its invoice by memo and asset, and records it in BTCPay. Stellar payments are final once they are in a ledger, so the invoice is marked paid right away. Partial and late payments are handled by BTCPay as usual.
 - Customers can also pay with another asset through a Stellar path payment: they send, for example, XLM, and the store receives the exact USDC amount. Tillstone records the USDC and notes what the customer sent.
+- Customers with the Varial browser wallet (formerly Freighter) can pay with one button and approve the payment in the wallet. Tillstone builds the transaction on the server, as a path payment from XLM when the customer holds no USDC. The wallet signs it in the browser, and Tillstone sends it to Stellar only if it pays this invoice. Tillstone never sees a secret key.
 - The invoice page in BTCPay lists each Stellar payment with the sender, a link to the transaction on StellarExpert, and what the customer paid with.
 - A payment that reaches the store address but matches no invoice is written to the server log as a warning.
 - Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on the Stellar network in use and whether it has a USDC trustline, and it refuses anything that looks like a secret key.
@@ -104,7 +105,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 
 - A real payment on mainnet. Mainnet was checked against mainnet Horizon (the settings screen and the listener), but no real money has gone through it yet.
 - Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.
-- Refunds and payouts, EURC, a wallet button in the checkout that builds the path payment for the customer, and a page in BTCPay for payments that matched no invoice.
+- Refunds and payouts, EURC, other wallets (for example through Stellar Wallets Kit), and a page in BTCPay for payments that matched no invoice.
 - A security review.
 
 ## Development
