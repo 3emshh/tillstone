@@ -103,10 +103,11 @@ public class StellarListener(
                 // One read per address; each payment is matched to its asset below.
                 newCursor = await ProcessAddress(server, address, cursor, cancellationToken);
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 // One address that cannot be read, for example a store address that is not funded yet
                 // (Horizon answers 404), must not stop the payments of every other address.
+                // A Horizon timeout also lands here (.NET reports it as TaskCanceledException); only a real shutdown stops the loop.
                 if (failingAddresses.Add(address))
                     logger.LogWarning("Tillstone: could not read payments for {Address}, will keep trying: {Error}", address, e.Message);
                 continue;
