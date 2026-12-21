@@ -11,5 +11,6 @@ RUN dotnet publish src/Tillstone/Tillstone.csproj -c Release -o /out/publish \
  && echo "install:Tillstone" > /out/plugins/commands
 
 FROM btcpayserver/btcpayserver:2.5.1
+LABEL org.opencontainers.image.source=https://github.com/3emshh/tillstone
 # BTCPay installs a queued plugin from this folder on its first start.
 COPY --from=build /out/plugins/ /root/.btcpayserver/Plugins/

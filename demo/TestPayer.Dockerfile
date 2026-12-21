@@ -4,7 +4,8 @@ WORKDIR /src
 COPY tools/Tillstone.TestPayer/ ./
 RUN dotnet publish Tillstone.TestPayer.csproj -c Release -o /out
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble
+FROM mcr.microsoft.com/dotnet/runtime:10.0-noble
+LABEL org.opencontainers.image.source=https://github.com/3emshh/tillstone
 WORKDIR /app
 COPY --from=build /out ./
 ENTRYPOINT ["dotnet", "Tillstone.TestPayer.dll"]

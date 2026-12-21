@@ -14,6 +14,7 @@ services:
       retries: 30
 
   btcpayserver:
+    image: ghcr.io/3emshh/tillstone-demo:latest
     build:
       context: ..
       dockerfile: demo/Dockerfile
@@ -29,6 +30,7 @@ services:
       - "127.0.0.1:14142:49392"
 
   testpayer:
+    image: ghcr.io/3emshh/tillstone-testpayer:latest
     build:
       context: ..
       dockerfile: demo/TestPayer.Dockerfile

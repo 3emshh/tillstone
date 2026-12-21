@@ -41,3 +41,35 @@ jobs:
           name: Tillstone-plugin
           path: out/Tillstone.btcpay
           if-no-files-found: error
+
+  demo-images:
+    # Ready-made images for the demo, so nobody has to build BTCPay Server and the plugin to try it.
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout with the BTCPay Server submodule
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build the demo images
+        run: docker compose -f demo/docker-compose.yml --profile tools build
+
+      - name: Check that the demo starts
+        run: |
+          docker compose -f demo/docker-compose.yml up -d
+          timeout 180 bash -c 'until curl -fsS -o /dev/null http://localhost:14142/; do sleep 3; done'
+
+      - name: Log in to the GitHub container registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push the demo images
+        run: docker compose -f demo/docker-compose.yml --profile tools push btcpayserver testpayer
