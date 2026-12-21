@@ -98,10 +98,12 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - BTCPay tracks the memo for each invoice, not the shared store address. If two invoices tracked the same address, BTCPay would switch the payment method off for the second one.
 - The listener keeps one Horizon cursor per store address, so it continues where it left off and keeps watching addresses after their invoices expire. If it reads a payment again after an error, BTCPay refuses the duplicate.
 - If one store address cannot be read (for example an account that is not funded yet), the listener logs a warning once and keeps handling every other address.
-- Horizon allows 3600 requests per hour per IP address by default, so the listener stays at 2400 or less. Each round it reads every address with an open invoice, plus one older address in turn for late payments. A round takes 5 seconds for up to three addresses and gets longer after that, to about 75 seconds when 50 store addresses have an open invoice at the same time. If Horizon answers 429, the listener waits as long as Horizon asks, up to an hour.
+- Horizon allows 3600 requests per hour per IP address by default, so the listener stays at 2400 or less. Each round it reads every address with an open invoice, plus one older address in turn for late payments. A round takes 5 seconds when it reads up to three addresses and gets longer after that, to about 75 seconds when 50 store addresses have an open invoice at the same time. If Horizon answers 429, the listener waits as long as Horizon asks, up to an hour.
 - Stellar testnet is reset now and then. The listener checks for that once an hour and then reads each address from the start, because Horizon gives an empty page instead of an error for an old cursor.
 - Each payment is stored with its Stellar operation id, so BTCPay refuses duplicates.
 - If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really on the invoice.
+- The settings screen only turns USDC on when the store account has a trustline for Circle's USDC. Without it Stellar refuses every USDC payment to that account. The check is skipped when Horizon cannot be reached, and BTCPay's API does not do it.
+- The wallet button offers a network fee of at most 0.02 XLM. Stellar charges only what is needed at that moment, with a minimum of 0.00001 XLM.
 - The plugin is built and packed the same way BTCPay's Plugin Builder does it (`dotnet publish`, then `BTCPayServer.PluginPacker`). The demo runs it inside the official `btcpayserver/btcpayserver:2.5.1` image.
 
 ## Not done yet

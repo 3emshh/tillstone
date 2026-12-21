@@ -32,6 +32,7 @@ public class StellarListener(
     PaymentMethodHandlerDictionary handlers,
     EventAggregator eventAggregator,
     StellarNetwork network,
+    StellarDotnetSdk.Server server,
     ILogger<StellarListener> logger) : BackgroundService
 {
     private const string StateKey = "Tillstone.StellarListenerState";
@@ -55,7 +56,6 @@ public class StellarListener(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var server = new StellarDotnetSdk.Server(network.HorizonUrl);
         while (!stoppingToken.IsCancellationRequested)
         {
             var pause = PollInterval;

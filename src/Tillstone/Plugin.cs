@@ -27,6 +27,9 @@ public class Plugin : BaseBTCPayServerPlugin
             .GetRequiredService<NBXplorer.NBXplorerNetworkProvider>().NetworkType;
         var network = chain == NBitcoin.ChainName.Mainnet ? StellarNetwork.Mainnet : StellarNetwork.Testnet;
         services.AddSingleton(network);
+        // One Horizon client for the whole plugin. The SDK keeps its HttpClient in a static field per request
+        // type, so a client per request would replace the client of requests that are still running.
+        services.AddSingleton(_ => new StellarDotnetSdk.Server(network.HorizonUrl));
 
         services.AddUIExtension("checkout-end", $"{ViewsDirectory}/StellarCheckout.cshtml");
         services.AddUIExtension("store-wallets-nav", $"{ViewsDirectory}/StellarNav.cshtml");

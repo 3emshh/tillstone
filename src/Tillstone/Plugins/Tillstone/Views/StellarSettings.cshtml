@@ -47,6 +47,7 @@
                 <input asp-for="UsdcEnabled" type="checkbox" class="btcpay-toggle me-3" />
                 <label asp-for="UsdcEnabled" class="form-check-label"></label>
             </div>
+            <span asp-validation-for="UsdcEnabled" class="text-danger"></span>
             @if (Model.AccountFound == true && Model.HasUsdcTrustline == true)
             {
                 <p class="text-success small mb-4" id="TillstoneUsdcReady">This account can receive USDC.</p>

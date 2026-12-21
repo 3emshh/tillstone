@@ -26,8 +26,12 @@ namespace Tillstone.Controllers;
 // Public checkout endpoints without a login, like BTCPay's own invoice status endpoint.
 [IgnoreAntiforgeryToken]
 [Route("tillstone/stellar/i/{invoiceId}")]
-public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network) : Controller
+public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network, StellarDotnetSdk.Server server) : Controller
 {
+    // The most the customer can pay as network fee, in stroops (0.02 XLM). Stellar charges only what is
+    // needed at that moment; the SDK default of 100 can be refused when the network is busy.
+    private const uint MaxFee = 200_000;
+
     public class BuildRequest
     {
         public string PaymentMethodId { get; set; }
@@ -53,7 +57,6 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         if (due <= 0)
             return BadRequest(new { error = "Nothing is due on this invoice." });
 
-        var server = new StellarDotnetSdk.Server(network.HorizonUrl);
         AccountResponse account;
         try
         {
@@ -106,6 +109,7 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         }
 
         var transaction = new TransactionBuilder(account)
+            .SetFee(MaxFee)
             .AddOperation(operation)
             .AddMemo(Memo.Text(memo))
             .AddTimeBounds(new TimeBounds(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300))
@@ -134,7 +138,7 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         SubmitTransactionResponse result;
         try
         {
-            result = await new StellarDotnetSdk.Server(network.HorizonUrl).SubmitTransaction(transaction);
+            result = await server.SubmitTransaction(transaction);
         }
         catch (Exception)
         {

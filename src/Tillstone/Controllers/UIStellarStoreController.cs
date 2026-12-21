@@ -20,7 +20,7 @@ namespace Tillstone.Controllers;
 [Route("stores/{storeId}/tillstone/stellar")]
 [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [Authorize(Policy = Policies.CanModifyStoreSettings, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
-public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network) : Controller
+public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network, StellarDotnetSdk.Server server) : Controller
 {
     [HttpGet("")]
     public async Task<IActionResult> Settings(string storeId)
@@ -59,6 +59,15 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             return View("StellarSettings", vm);
         }
 
+        // Stellar refuses USDC sent to an account without a trustline, so do not offer it to customers.
+        // If Stellar cannot be reached, save anyway: the page then says the account was not checked.
+        await CheckAccount(vm);
+        if (vm.UsdcEnabled && (vm.AccountFound == false || vm.HasUsdcTrustline == false))
+        {
+            ModelState.AddModelError(nameof(vm.UsdcEnabled), "Not saved: this account cannot receive USDC yet. Add the USDC trustline first, or turn USDC off.");
+            return View("StellarSettings", vm);
+        }
+
         var blob = store.GetStoreBlob();
         foreach (var (asset, enabled) in new[] { (network.Xlm, vm.XlmEnabled), (network.Usdc, vm.UsdcEnabled) })
         {
@@ -83,7 +92,6 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             return;
         try
         {
-            var server = new StellarDotnetSdk.Server(network.HorizonUrl);
             var account = await server.Accounts.Account(vm.Address);
             vm.AccountFound = true;
             vm.HasUsdcTrustline = account.Balances.Any(b =>

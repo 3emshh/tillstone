@@ -91,3 +91,11 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - The listener now waits longer when more addresses have an open invoice. Unit tests check that it stays at 2400 requests per hour or less and still reads every address.
 - After these changes, invoices RVaLLHjn5zdE9ZvPikLsGh and HDde99nmGe8TbokVLD7p6M were paid and marked Settled, transactions 1c180cd4ee2ada5b8dab99acf2db1a54c75ba988eed37afb2350f0f091dc8daf and 788fd2a3f0d06724f24efa36dc01157c76d169eab2253ef1e503727f28cfdff8.
 - Not tested: a real 429 answer from Horizon, and a real testnet reset.
+
+### 2026-12-21: network fee, USDC trustline and one Horizon client
+
+- The wallet transaction offered the minimum fee of 100 stroops, which Stellar can refuse when the network is busy. It now offers at most 200000 stroops (0.02 XLM). On 2026-12-21, Horizon's fee_stats for mainnet showed a 99th percentile of 172926 stroops charged per operation over the last 5 ledgers (ledger 66119071). A few minutes later it was 16325 (ledger 66119163).
+- XLM invoice 6vuNFsNTJqFNQB8tj8tV6P paid in transaction 14663b62bf3b3152881f98b39fbc1c8f65c2f37d78a447501e455ad7e1bb5078: max_fee 200000, fee_charged 100. USDC invoice JWdBhQRCDRCLffVhXcRD2X paid with XLM through a path payment in transaction 08f6baba5b4d506bc1425705497a18aca8d059b28aab3cdfe32dbe34269d35ad: max_fee 200000, fee_charged 100.
+- The settings page refused USDC for an account without a trustline, saved the same account with only XLM, and accepted USDC after the trustline was added.
+- The plugin now uses one Horizon client instead of a new one per request.
+- Not tested: saving the settings while Horizon cannot be reached, and turning USDC on through BTCPay's API without a trustline.
