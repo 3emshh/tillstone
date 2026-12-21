@@ -21,12 +21,20 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 
 ## How to run
 
-You need git and Docker with Docker Compose. The first build downloads the .NET SDK and BTCPay Server images, so give it a few minutes.
+You need git and Docker with Docker Compose.
 
 ```sh
-git clone --recurse-submodules https://github.com/3emshh/tillstone.git
+git clone https://github.com/3emshh/tillstone.git
 cd tillstone
-docker compose -f demo/docker-compose.yml up -d --build
+docker compose -f demo/docker-compose.yml up -d
+```
+
+This downloads ready-made images that GitHub Actions built from this repository. They are for x86-64 processors. To build everything yourself, or on another processor, use these commands instead. The first build takes a few minutes:
+
+```sh
+git submodule update --init --recursive
+docker compose -f demo/docker-compose.yml --profile tools build
+docker compose -f demo/docker-compose.yml up -d
 ```
 
 Open http://localhost:14142. The first account you register becomes the server admin. Create a store.
@@ -134,8 +142,10 @@ Build the plugin with `dotnet build src/Tillstone/Tillstone.csproj -c Debug`. To
 
 Run the unit tests with `dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj`.
 
-On every push to main, GitHub Actions runs the unit tests and builds `Tillstone.btcpay` the same way the Plugin Builder does. The file can be downloaded from the run's artifacts.
+On every push to main, GitHub Actions runs the unit tests and builds `Tillstone.btcpay` the same way the Plugin Builder does. The file can be downloaded from the run's artifacts. After that it builds the demo images, checks that the demo starts, and publishes them.
 
 ## License
 
 MIT, see [LICENSE](LICENSE). Tillstone uses [stellar-dotnet-sdk](https://github.com/Beans-BV/dotnet-stellar-sdk) (Apache-2.0) and is built on [BTCPay Server](https://github.com/btcpayserver/btcpayserver) (MIT).
+
+This is independent software, not affiliated with, sponsored or endorsed by the Stellar Development Foundation.
