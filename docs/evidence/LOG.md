@@ -72,3 +72,9 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - Two public endpoints for the checkout: build makes the unsigned transaction for the customer's wallet (a plain payment, or a path payment from XLM when the customer holds none of the invoice asset), and submit relays the signed transaction to Stellar only if it pays this invoice: one operation, the store address, the invoice asset and the invoice memo. Tillstone never sees a secret key.
 - Tested in the demo with the test tool signing in place of a wallet. XLM invoice Fs6mqaBe83fK4sx1FCrjPh paid in transaction 315f4d66b16a98f88cfdeecdbaf6d40f969ce020699426917ba867a7dedff6ed. USDC invoice 6VyAXR8otRKr1sK8fYaj1G paid with XLM through a path payment in transaction 27af4deb7ce6bca50e07b58b5e87ff61a0a40e5e183a94f2d0699bc95eb0dcb4.
 - Refused as expected: a signed payment for another invoice, a build for a settled invoice, and a wallet account that does not exist on testnet.
+
+### 2026-12-21: Pay with Varial, tested with the real extension
+
+- Varial Wallet 5.54.0 (formerly Freighter) from the Chrome Web Store, with a new testnet account funded by Friendbot. The "Pay with Varial" button appeared in the checkout, the wallet asked to connect and then to approve the payment, and both invoices settled.
+- XLM invoice QF7HZ5nTNuAXhsZm1zP34h: 8.9907927 XLM paid in transaction d82c9e870d21b0b79b1d7dbcc016f0286ce6bce194784f2f7cd844b851bf58dd.
+- USDC invoice B56DNxXZyowEb8PKoghVaU: the wallet held no USDC, so Tillstone built a path payment. The store received 1.0000000 USDC for 0.4601507 XLM (send max 0.4693538) in transaction ac40f63f625f30e42164b49c9796f6f1309892d0ac0630f232fc5386171d0e46.
