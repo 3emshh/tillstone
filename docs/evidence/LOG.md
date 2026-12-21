@@ -83,3 +83,11 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 
 - BTCPay's AddPayment returns null for a duplicate, but also when the database refuses the write. The listener treated both as a duplicate and moved on, so such a payment never reached the invoice.
 - Reproduced in the demo with a temporary database trigger that refuses new payments. Before the fix, invoice DuQe2QRZvwCoWj6XtrDMyC stayed New after the trigger was removed, although transaction ba83edc4fea67b534d2c0f526756c0a453909e55b62a8184c48354d13b69e626 had arrived. After the fix, invoice JDydK5tWDqHyJRS2P38V1b was marked Settled once the trigger was gone, transaction 1c739e9a36f98491d0625423d87469b9d8de8bd5f44b80d0baf00412f40c9c63.
+
+### 2026-12-21: testnet resets and Horizon's rate limit
+
+- After a testnet reset the saved cursor points to a ledger that does not exist yet, and Horizon answers with an empty page. This was simulated in the demo by moving the cursor of demo-merchant 50 million ledgers ahead. Before the fix, invoice DRhXgQEZ8eKYMt3QcqzVVe stayed New, although transaction 610ecd15dcc4b61992345cfdccff2d7514a7ca0531c2a1273a6672a9c5d532d0 had arrived. After the fix, the listener read the address from the start and recorded the payment (invoice status: Settled).
+- The same read also recorded transaction ba83edc4fea67b534d2c0f526756c0a453909e55b62a8184c48354d13b69e626 on invoice DuQe2QRZvwCoWj6XtrDMyC, the payment that was lost before the previous fix (invoice status: Expired, paid late). No payment was recorded twice.
+- The listener now waits longer when more addresses have an open invoice. Unit tests check that it stays at 2400 requests per hour or less and still reads every address.
+- After these changes, invoices RVaLLHjn5zdE9ZvPikLsGh and HDde99nmGe8TbokVLD7p6M were paid and marked Settled, transactions 1c180cd4ee2ada5b8dab99acf2db1a54c75ba988eed37afb2350f0f091dc8daf and 788fd2a3f0d06724f24efa36dc01157c76d169eab2253ef1e503727f28cfdff8.
+- Not tested: a real 429 answer from Horizon, and a real testnet reset.

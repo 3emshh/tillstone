@@ -43,6 +43,11 @@ public class StellarListener(
     // Payments BTCPay did not save on the last poll, so the error is logged once per payment.
     private readonly HashSet<long> failingPayments = new();
 
+    // When each address was last read (a counter, not a time), so the one that waited longest goes first.
+    private readonly Dictionary<string, long> lastRead = new();
+    private long reads;
+    private DateTimeOffset nextResetCheck = DateTimeOffset.MinValue;
+
     // A payment to the store as the listener sees it, whatever the Stellar operation type.
     // PaidWith is set only for path payments.
     private sealed record IncomingPayment(OperationResponse Operation, string From, string To,
@@ -53,9 +58,10 @@ public class StellarListener(
         var server = new StellarDotnetSdk.Server(network.HorizonUrl);
         while (!stoppingToken.IsCancellationRequested)
         {
+            var pause = PollInterval;
             try
             {
-                await PollOnce(server, stoppingToken);
+                pause = await PollOnce(server, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -68,7 +74,7 @@ public class StellarListener(
 
             try
             {
-                await Task.Delay(PollInterval, stoppingToken);
+                await Task.Delay(pause, stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -77,12 +83,11 @@ public class StellarListener(
         }
     }
 
-    private async Task PollOnce(StellarDotnetSdk.Server server, CancellationToken cancellationToken)
+    // Returns how long to wait before the next round.
+    private async Task<TimeSpan> PollOnce(StellarDotnetSdk.Server server, CancellationToken cancellationToken)
     {
         var state = await settingsRepository.GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
-        // Keep watching every store address seen before, so a payment that arrives after its
-        // invoice expired is still recorded (BTCPay then marks the invoice as paid late).
-        var addresses = new HashSet<string>(state.Cursors.Keys);
+        var openAddresses = new HashSet<string>();
         foreach (var asset in network.Assets)
         {
             var pmi = asset.PaymentMethodId;
@@ -91,21 +96,40 @@ public class StellarListener(
             {
                 var destination = invoice.GetPaymentPrompt(pmi)?.Destination;
                 if (!string.IsNullOrEmpty(destination))
-                    addresses.Add(destination);
+                    openAddresses.Add(destination);
             }
         }
-        if (addresses.Count == 0)
-            return;
 
+        var requests = 0;
         var changed = false;
-        foreach (var address in addresses)
+        if (network == StellarNetwork.Testnet && state.Cursors.Count > 0 && DateTimeOffset.UtcNow >= nextResetCheck)
         {
+            requests++;
+            changed = await RestartAfterReset(server, state, cancellationToken);
+        }
+
+        // Keep watching every store address seen before, so a payment that arrives after its
+        // invoice expired is still recorded (BTCPay then marks the invoice as paid late).
+        TimeSpan? limited = null;
+        foreach (var address in AddressesToRead(openAddresses, state.Cursors.Keys, lastRead))
+        {
+            requests++;
+            lastRead[address] = ++reads;
             state.Cursors.TryGetValue(address, out var cursor);
             string newCursor;
             try
             {
                 // One read per address; each payment is matched to its asset below.
                 newCursor = await ProcessAddress(server, address, cursor, cancellationToken);
+            }
+            catch (StellarDotnetSdk.Exceptions.TooManyRequestsException e)
+            {
+                // Horizon is refusing requests from this server, so asking for the next address makes no sense.
+                // This address goes first in the next round.
+                lastRead[address] = 0;
+                limited = PauseWhenLimited(e.RetryAfterDelay);
+                logger.LogWarning("Tillstone: Horizon's rate limit is reached, trying again in {Seconds} seconds", (int)limited.Value.TotalSeconds);
+                break;
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
@@ -127,7 +151,60 @@ public class StellarListener(
 
         if (changed)
             await settingsRepository.UpdateSetting(state, StateKey);
+        return limited ?? PauseAfter(requests);
     }
+
+    // Stellar testnet is reset now and then and starts again at ledger 1. The saved cursors then point
+    // to a ledger that does not exist yet, and Horizon answers those with an empty page instead of an error.
+    private async Task<bool> RestartAfterReset(StellarDotnetSdk.Server server, StellarListenerState state, CancellationToken cancellationToken)
+    {
+        nextResetCheck = DateTimeOffset.UtcNow.AddHours(1);
+        long latestLedger;
+        try
+        {
+            latestLedger = (await server.RootAsync()).HistoryLatestLedger;
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            nextResetCheck = DateTimeOffset.UtcNow.AddMinutes(5);
+            logger.LogWarning("Tillstone: could not check Stellar testnet for a reset, will try again: {Error}", e.Message);
+            return false;
+        }
+
+        var outdated = state.Cursors.Where(c => IsFromBeforeReset(c.Value, latestLedger)).Select(c => c.Key).ToList();
+        foreach (var address in outdated)
+        {
+            state.Cursors[address] = "0";
+            logger.LogWarning("Tillstone: Stellar testnet was reset, reading payments for {Address} from the start", address);
+        }
+        return outdated.Count > 0;
+    }
+
+    // The first 32 bits of a cursor are the ledger number. The margin of 1000 ledgers (over an hour)
+    // allows for Horizon servers that are not equally up to date.
+    internal static bool IsFromBeforeReset(string cursor, long latestLedger) =>
+        long.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && (id >> 32) > latestLedger + 1000;
+
+    // Every address with an open invoice, plus one of the other known addresses per round. Old addresses
+    // only matter for late payments, so they take turns. The address that waited longest goes first.
+    internal static List<string> AddressesToRead(HashSet<string> open, IEnumerable<string> known, Dictionary<string, long> lastRead)
+    {
+        long LastRead(string address) => lastRead.GetValueOrDefault(address);
+        var addresses = open.ToList();
+        addresses.AddRange(known.Where(a => !open.Contains(a)).OrderBy(LastRead).Take(1));
+        return addresses.OrderBy(LastRead).ToList();
+    }
+
+    // Horizon allows 3600 requests per hour per IP address by default. 1.5 seconds per request keeps the
+    // listener at 2400 or less, so the wallet button in the checkout can still reach Horizon.
+    internal static TimeSpan PauseAfter(int requests)
+    {
+        var pause = TimeSpan.FromSeconds(1.5 * requests);
+        return pause > PollInterval ? pause : PollInterval;
+    }
+
+    internal static TimeSpan PauseWhenLimited(TimeSpan? retryAfter) =>
+        TimeSpan.FromSeconds(Math.Clamp((retryAfter ?? TimeSpan.FromMinutes(1)).TotalSeconds, 5, 3600));
 
     private async Task<string> ProcessAddress(StellarDotnetSdk.Server server, string address,
         string cursor, CancellationToken cancellationToken)

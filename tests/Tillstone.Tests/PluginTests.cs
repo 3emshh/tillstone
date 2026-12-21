@@ -226,3 +226,47 @@ public class ListenerTests
         Assert.False(StellarListener.IsRecorded(new BTCPayServer.Services.Invoices.InvoiceEntity(), xlm, "1"));
     }
 }
+
+public class ListenerPacingTests
+{
+    // Open addresses, addresses without an open invoice.
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(3, 40)]
+    [InlineData(50, 200)]
+    [InlineData(0, 500)]
+    public void StaysUnderTheRateLimitAndReadsEveryAddress(int openCount, int otherCount)
+    {
+        var open = Enumerable.Range(0, openCount).Select(i => $"open{i}").ToHashSet();
+        var known = open.Concat(Enumerable.Range(0, otherCount).Select(i => $"other{i}")).ToList();
+        var lastRead = new Dictionary<string, long>();
+        long reads = 0;
+        var seconds = 0.0;
+        for (var round = 0; round <= otherCount; round++)
+        {
+            var addresses = StellarListener.AddressesToRead(open, known, lastRead);
+            Assert.True(open.IsSubsetOf(addresses));
+            foreach (var address in addresses)
+                lastRead[address] = ++reads;
+            seconds += StellarListener.PauseAfter(addresses.Count).TotalSeconds;
+        }
+        Assert.Equal(known.Count, lastRead.Count);
+        Assert.True(reads <= seconds * 2400 / 3600 + 0.001);
+    }
+
+    [Theory]
+    [InlineData("27368742790914049", 6372316, false)] // a real payment in ledger 6372282
+    [InlineData("27368742790914049", 6372000, false)] // a Horizon server that is a little behind
+    [InlineData("27368742790914049", 5000, true)] // the same cursor after a testnet reset
+    [InlineData("0", 5000, false)]
+    public void RecognizesACursorFromBeforeATestnetReset(string cursor, long latestLedger, bool expected) =>
+        Assert.Equal(expected, StellarListener.IsFromBeforeReset(cursor, latestLedger));
+
+    [Fact]
+    public void WaitsAsLongAsHorizonAsks()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(42), StellarListener.PauseWhenLimited(TimeSpan.FromSeconds(42)));
+        Assert.Equal(TimeSpan.FromMinutes(1), StellarListener.PauseWhenLimited(null));
+        Assert.Equal(TimeSpan.FromHours(1), StellarListener.PauseWhenLimited(TimeSpan.FromDays(100)));
+    }
+}
