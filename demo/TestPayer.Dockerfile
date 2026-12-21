@@ -8,4 +8,5 @@ FROM mcr.microsoft.com/dotnet/runtime:10.0-noble
 LABEL org.opencontainers.image.source=https://github.com/3emshh/tillstone
 WORKDIR /app
 COPY --from=build /out ./
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 ENTRYPOINT ["dotnet", "Tillstone.TestPayer.dll"]

@@ -35,6 +35,9 @@ services:
       context: ..
       dockerfile: demo/TestPayer.Dockerfile
     profiles: ["tools"]
+    environment:
+      BTCPAY_URL: http://btcpayserver:49392
+      DEMO_PUBLIC_URL: ${DEMO_PUBLIC_URL:-http://localhost:14142}
     volumes:
       - testpayer_keys:/root/.local/share/Tillstone
 
