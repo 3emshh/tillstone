@@ -12,7 +12,7 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 - It follows BTCPay Server's own network: Stellar mainnet when BTCPay runs on mainnet (Horizon at `horizon.stellar.org`, Circle USDC issuer `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`), Stellar testnet for every other BTCPay network. The demo runs BTCPay on regtest, so it uses testnet.
 - A store uses one Stellar address for all its invoices. Each invoice gets its own memo, derived from the invoice id and the same for XLM and USDC, so payments can be told apart.
 - The checkout shows a QR code with a SEP-0007 payment link, plus the address, the memo and the amount, each with a copy button that also works from the keyboard.
-- A background listener polls Horizon every 5 seconds, matches each payment to its invoice by memo and asset, and records it in BTCPay. Stellar payments are final once they are in a ledger, so the invoice is marked paid right away. Partial and late payments are handled by BTCPay as usual.
+- A background listener polls Horizon (every 5 seconds on a small server), matches each payment to its invoice by memo and asset, and records it in BTCPay. Stellar payments are final once they are in a ledger, so the invoice is marked paid right away. Partial and late payments are handled by BTCPay as usual.
 - Customers can also pay with another asset through a Stellar path payment: they send, for example, XLM, and the store receives the exact USDC amount. Tillstone records the USDC and notes what the customer sent.
 - Customers with the Varial browser wallet (formerly Freighter) can pay with one button and approve the payment in the wallet. Tillstone builds the transaction on the server, as a path payment from XLM when the customer holds no USDC. The wallet signs it in the browser, and Tillstone sends it to Stellar only if it pays this invoice. Tillstone never sees a secret key.
 - The invoice page in BTCPay lists each Stellar payment with the sender, a link to the transaction on StellarExpert, and what the customer paid with.
@@ -79,16 +79,29 @@ docker compose -f demo/docker-compose.yml run --rm testpayer pay-path customer <
 
 The last number is the most XLM the customer is willing to spend.
 
+### Pay with the Varial browser wallet
+
+This is the quickest way to pay, because the wallet fills in the address, the amount and the memo. It needs a store with a Stellar address, as set up above. It was tested in Chrome.
+
+1. Install [Varial Wallet](https://chromewebstore.google.com/detail/bcacfldlkkdogcmkkibnjlakofdplcbk) (formerly Freighter), create a wallet and switch it to Test Net.
+2. Fund the wallet with testnet XLM by opening `https://friendbot.stellar.org/?addr=<your wallet address>`.
+3. Open the checkout of a new invoice and choose XLM or USDC. Click "Pay with Varial", then approve the connection and the payment in the wallet.
+
+The button only shows when the extension is installed, so reload the checkout if it was already open. The wallet does not need any USDC: for a USDC invoice Tillstone then builds a payment that converts XLM on the way.
+
 Stop everything with `docker compose -f demo/docker-compose.yml down`.
 
 ## Proof on testnet
 
-A few of the testnet transactions from development. You can look them up on any Stellar testnet explorer.
+A few of the testnet transactions from development. The links open StellarExpert.
 
-- `1a705c866af5b1c5d3de7e13c5061b65788748e33a7446919b1333585b2a0d61`: first XLM invoice paid (10 XLM)
-- `8fbf52585bac93c6951cf3ef2762188aa1a4d5a3be987b807a739df64f67c017`: first USDC invoice paid (1 USDC)
-- `819403e4a5129f30bc9ec87696609911597e06c1e5b3a5fb028d0a50da68741e`: a 5 XLM invoice paid in the Docker demo, started from scratch
-- `2219b69af02652800208d5bd5fc8a5e019d8e62fbe51ac1d374a893f081267f8`: a 1 USD invoice paid in USDC by a customer who sent XLM (path payment)
+- [First XLM invoice paid](https://stellar.expert/explorer/testnet/tx/1a705c866af5b1c5d3de7e13c5061b65788748e33a7446919b1333585b2a0d61) (10 XLM)
+- [First USDC invoice paid](https://stellar.expert/explorer/testnet/tx/8fbf52585bac93c6951cf3ef2762188aa1a4d5a3be987b807a739df64f67c017) (1 USDC)
+- [A 5 XLM invoice paid in the Docker demo](https://stellar.expert/explorer/testnet/tx/819403e4a5129f30bc9ec87696609911597e06c1e5b3a5fb028d0a50da68741e), started from scratch
+- [A 1 USD invoice paid in USDC by a customer who sent XLM](https://stellar.expert/explorer/testnet/tx/2219b69af02652800208d5bd5fc8a5e019d8e62fbe51ac1d374a893f081267f8) (path payment)
+- [An XLM invoice paid with the Varial button](https://stellar.expert/explorer/testnet/tx/d82c9e870d21b0b79b1d7dbcc016f0286ce6bce194784f2f7cd844b851bf58dd) (8.9907927 XLM)
+- [A USDC invoice paid with the Varial button from a wallet without USDC](https://stellar.expert/explorer/testnet/tx/ac40f63f625f30e42164b49c9796f6f1309892d0ac0630f232fc5386171d0e46): the customer sent 0.4601507 XLM, the store received 1 USDC
+- [A 1 EUR invoice paid in USDC by a customer who sent XLM](https://stellar.expert/explorer/testnet/tx/a58631f7389e1881f0cc36aa6a46d4b73437dfacac410b872b46f1d8a5ec4146) (1.0693913 USDC)
 
 The full record, with what was measured and what was not, is in [docs/evidence/LOG.md](docs/evidence/LOG.md).
 
@@ -112,6 +125,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - A real payment on mainnet. Mainnet was checked against mainnet Horizon (the settings screen and the listener), but no real money has gone through it yet.
 - Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.
 - Refunds and payouts, EURC, other wallets (for example through Stellar Wallets Kit), and a page in BTCPay for payments that matched no invoice.
+- Scanning the QR code with a mobile wallet has not been tested.
 - A security review.
 
 ## Development
