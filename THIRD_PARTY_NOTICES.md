@@ -108,24 +108,24 @@ THIS SOFTWARE.
 
 ## .NET libraries in the plugin package
 
-The versions are the ones the plugin is built with. License, copyright and project URL are what each NuGet package states.
+The versions are the ones the plugin is built with. License, copyright and project URL are what each NuGet package states. Where a package only links to a license or states none, they come from the license file in the project's repository.
 
 | Package | Version | Files | License | Copyright | Project URL |
 |---|---|---|---|---|---|
-| Common.Logging | 3.4.1 | `Common.Logging.dll` | not stated in the package | Copyright 2006-2011 the Common Infrastructure Libraries Team. (from the file properties of the DLL) | http://net-commons.github.io/common-logging/ |
-| Common.Logging.Core | 3.4.1 | `Common.Logging.Core.dll` | not stated in the package | Copyright 2006-2011 the Common Infrastructure Libraries Team. (from the file properties of the DLL) | http://net-commons.github.io/common-logging/ |
-| dotnetstandard-bip32 | 1.0.0 | `dotnetstandard-bip32.dll` | only a link: https://github.com/elucidsoft/dotnetstandard-bip32/blob/master/LICENSE | elucidsoft 2017 | https://github.com/elucidsoft/dotnetstandard-bip32 |
-| dotnetstandard-bip39 | 1.0.2 | `dotnetstandard-bip39.dll` | only a link: https://github.com/elucidsoft/dotnetstandard-bip39/blob/master/LICENSE | elucidsoft 2017 | https://github.com/elucidsoft/dotnetstandard-bip39 |
-| LaunchDarkly.EventSource | 3.3.2 | `LaunchDarkly.EventSource.dll` | only a link: https://raw.github.com/LaunchDarkly/dotnet-eventsource/master/LICENSE | Copyright 2017 Catamorphic, Co. | not stated in the package |
+| Common.Logging | 3.4.1 | `Common.Logging.dll` | [Apache License 2.0](https://github.com/net-commons/common-logging/blob/master/license.txt) | Copyright 2006-2011 the Common Infrastructure Libraries Team. (from the file properties of the DLL) | http://net-commons.github.io/common-logging/ |
+| Common.Logging.Core | 3.4.1 | `Common.Logging.Core.dll` | [Apache License 2.0](https://github.com/net-commons/common-logging/blob/master/license.txt) | Copyright 2006-2011 the Common Infrastructure Libraries Team. (from the file properties of the DLL) | http://net-commons.github.io/common-logging/ |
+| dotnetstandard-bip32 | 1.0.0 | `dotnetstandard-bip32.dll` | [Apache License 2.0](https://github.com/elucidsoft/dotnetstandard-bip32/blob/master/LICENSE) | elucidsoft 2017 | https://github.com/elucidsoft/dotnetstandard-bip32 |
+| dotnetstandard-bip39 | 1.0.2 | `dotnetstandard-bip39.dll` | [Apache License 2.0](https://github.com/elucidsoft/dotnetstandard-bip39/blob/master/LICENSE) | elucidsoft 2017 | https://github.com/elucidsoft/dotnetstandard-bip39 |
+| LaunchDarkly.EventSource | 3.3.2 | `LaunchDarkly.EventSource.dll` | [Apache License 2.0](https://github.com/launchdarkly/dotnet-eventsource/blob/3.3.2/LICENSE) | Copyright 2017 Catamorphic, Co. | not stated in the package |
 | libsodium | 1.0.22 | `libsodium` for each platform, under `runtimes/` | ISC | © 2026 Frank Denis | https://libsodium.org/ |
-| Nett | 0.10.0 | `Nett.dll` | only a link: http://opensource.org/licenses/MIT | not stated in the package | https://github.com/paiden/Nett |
+| Nett | 0.10.0 | `Nett.dll` | MIT | Copyright (c) 2015 paiden@outlook.com. | https://github.com/paiden/Nett |
 | NSec.Cryptography | 26.4.0 | `NSec.Cryptography.dll` | MIT | © 2026 Klaus Hartke | https://nsec.rocks/ |
 | Polly | 8.4.0 | `Polly.dll` | BSD-3-Clause | Copyright (c) 2024, App vNext | https://github.com/App-vNext/Polly |
 | Polly.Core | 8.4.0 | `Polly.Core.dll` | BSD-3-Clause | Copyright (c) 2024, App vNext | https://github.com/App-vNext/Polly |
 | stellar-dotnet-sdk | 17.0.0 | `StellarDotnetSdk.dll` | Apache License 2.0 | Copyright © 2018 Elucidsoft; Copyright © 2024 Beans-BV | https://github.com/Beans-BV/dotnet-stellar-sdk |
 | stellar-dotnet-sdk-xdr | 17.0.0 | `StellarDotnetSdk.Xdr.dll` | Apache License 2.0 | Copyright © 2018 Elucidsoft; Copyright © 2024 Beans-BV | https://github.com/Beans-BV/dotnet-stellar-sdk |
 
-The license file in stellar-dotnet-sdk and stellar-dotnet-sdk-xdr is the Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0. The license and notice files of the other packages that include one follow.
+The license file in stellar-dotnet-sdk and stellar-dotnet-sdk-xdr is the Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0. The license and notice files that libsodium and NSec.Cryptography include follow, and then the license files of Nett and Polly from their repositories.
 
 ### libsodium
 
@@ -289,4 +289,62 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### Nett
+
+```text
+Copyright (c) 2015 paiden@outlook.com.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Polly and Polly.Core
+
+```text
+BSD 3-Clause License
+
+Copyright (c) 2015-2023, App vNext
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```

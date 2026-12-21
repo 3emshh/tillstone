@@ -64,4 +64,10 @@
     <InternalsVisibleTo Include="Tillstone.Tests" />
   </ItemGroup>
 
+  <!-- The license texts have to travel with the libraries, so they go into the plugin package too. -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
