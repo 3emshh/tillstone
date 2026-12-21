@@ -104,6 +104,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really on the invoice.
 - The settings screen only turns USDC on when the store account has a trustline for Circle's USDC. Without it Stellar refuses every USDC payment to that account. The check is skipped when Horizon cannot be reached, and BTCPay's API does not do it.
 - The wallet button offers a network fee of at most 0.02 XLM. Stellar charges only what is needed at that moment, with a minimum of 0.00001 XLM.
+- The two public endpoints behind the wallet button use BTCPay's own rate limiter: 10 calls at once from one IP address, then one every 6 seconds. That keeps one visitor from using up the Horizon requests the listener needs. Like BTCPay's own limits per IP address, this needs a reverse proxy that passes on the real address; without one, a visitor can get around it with a made-up X-Forwarded-For header. A customer who is refused can still pay with the QR code or by hand.
 - The plugin is built and packed the same way BTCPay's Plugin Builder does it (`dotnet publish`, then `BTCPayServer.PluginPacker`). The demo runs it inside the official `btcpayserver/btcpayserver:2.5.1` image.
 
 ## Not done yet

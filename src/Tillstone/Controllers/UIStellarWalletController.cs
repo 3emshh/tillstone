@@ -26,11 +26,16 @@ namespace Tillstone.Controllers;
 // Public checkout endpoints without a login, like BTCPay's own invoice status endpoint.
 [IgnoreAntiforgeryToken]
 [Route("tillstone/stellar/i/{invoiceId}")]
-public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network, StellarDotnetSdk.Server server) : Controller
+public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network, StellarDotnetSdk.Server server,
+    NicolasDorier.RateLimits.IRateLimitService rateLimits) : Controller
 {
     // The most the customer can pay as network fee, in stroops (0.02 XLM). Stellar charges only what is
     // needed at that moment; the SDK default of 100 can be refused when the network is busy.
     private const uint MaxFee = 200_000;
+
+    // Limits build and submit per IP address, see Plugin.Execute for the rate.
+    internal const string RateLimitZone = "tillstone-wallet";
+    private const string TooManyAttempts = "Too many attempts, so nothing was sent. Wait a minute and try again.";
 
     public class BuildRequest
     {
@@ -47,6 +52,9 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
     [HttpPost("build")]
     public async Task<IActionResult> Build(string invoiceId, [FromBody] BuildRequest request)
     {
+        if (await IsRateLimited())
+            return StatusCode(429, new { error = TooManyAttempts });
+
         var (asset, prompt, memo, error) = await GetOpenPrompt(invoiceId, request?.PaymentMethodId);
         if (error != null)
             return BadRequest(new { error });
@@ -120,6 +128,9 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
     [HttpPost("submit")]
     public async Task<IActionResult> Submit(string invoiceId, [FromBody] SubmitRequest request)
     {
+        if (await IsRateLimited())
+            return StatusCode(429, new { error = TooManyAttempts });
+
         var (asset, prompt, memo, error) = await GetOpenPrompt(invoiceId, request?.PaymentMethodId);
         if (error != null)
             return BadRequest(new { error });
@@ -184,6 +195,9 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
                && transaction.Memo is MemoText text
                && text.MemoTextValue == memo;
     }
+
+    private async Task<bool> IsRateLimited() =>
+        !await rateLimits.Throttle(RateLimitZone, HttpContext.Connection.RemoteIpAddress?.ToString(), HttpContext.RequestAborted);
 
     private async Task<(StellarAsset Asset, PaymentPrompt Prompt, string Memo, string Error)> GetOpenPrompt(
         string invoiceId, string paymentMethodId)

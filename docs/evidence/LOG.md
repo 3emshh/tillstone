@@ -99,3 +99,9 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - The settings page refused USDC for an account without a trustline, saved the same account with only XLM, and accepted USDC after the trustline was added.
 - The plugin now uses one Horizon client instead of a new one per request.
 - Not tested: saving the settings while Horizon cannot be reached, and turning USDC on through BTCPay's API without a trustline.
+
+### 2026-12-21: rate limit on the wallet endpoints, and an invoice in EUR
+
+- 30 quick calls to the build endpoint from one address: 10 were handled and 20 were refused with status 429. After a minute the wallet flow worked again: invoice MGvaaHwrkoEaKpavTh8Yjb paid in transaction 123c562d0671d8518e36b43b17e36786a6dfa6e39169e9c875517dd9668ff29c.
+- BTCPay takes the address from the X-Forwarded-For header. In the demo, which has no reverse proxy, 12 calls with a different made-up address each were all handled. With the real address added at the end, as a proxy does, the limit held.
+- First test with an invoice in EUR. A 1 EUR invoice asked for 9.6703701 XLM or 1.0693913 USDC, a 1 USD invoice made right after it asked for 9.0428935 XLM or 1 USDC. The EUR invoice G5KhHnuYhgd7Va6trhpTy2 was paid in USDC through a path payment from XLM, transaction a58631f7389e1881f0cc36aa6a46d4b73437dfacac410b872b46f1d8a5ec4146. The USD invoice 2BFoGCzu8NiDvuyN6zYZQP was paid in XLM, transaction 5fdc28c981da1740fd619e974fc3fa4599ae00f9b79a230e4d69dc5d37c1b583.
