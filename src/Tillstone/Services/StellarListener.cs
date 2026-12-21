@@ -40,6 +40,9 @@ public class StellarListener(
     // Addresses that could not be read on the last poll, so the warning is logged once and not every 5 seconds.
     private readonly HashSet<string> failingAddresses = new();
 
+    // Payments BTCPay did not save on the last poll, so the error is logged once per payment.
+    private readonly HashSet<long> failingPayments = new();
+
     // A payment to the store as the listener sees it, whatever the Stellar operation type.
     // PaidWith is set only for path payments.
     private sealed record IncomingPayment(OperationResponse Operation, string From, string To,
@@ -154,7 +157,20 @@ public class StellarListener(
             {
                 var asset = network.Assets.FirstOrDefault(a => Matches(a, incoming));
                 if (asset != null)
-                    await HandlePayment(asset, address, incoming);
+                {
+                    try
+                    {
+                        await HandlePayment(asset, address, incoming);
+                        failingPayments.Remove(record.Id);
+                    }
+                    catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        // Stop before this payment, so the next poll starts with it again and no payment is skipped.
+                        if (failingPayments.Add(record.Id))
+                            logger.LogError(e, "Tillstone: could not record the payment in transaction {TransactionHash}, will keep trying", record.TransactionHash);
+                        return lastCursor;
+                    }
+                }
             }
             lastCursor = record.PagingToken;
         }
@@ -173,20 +189,10 @@ public class StellarListener(
         var transaction = operation.Transaction;
         if (transaction is null)
             return;
-        if (transaction.MemoType == "none")
+        var (memo, problem) = ReadMemo(transaction.MemoType, transaction.MemoValue);
+        if (problem != null)
         {
-            LogUnmatched(asset, address, incoming, "no memo");
-            return;
-        }
-        if (transaction.MemoType != "text" && transaction.MemoType != "id")
-        {
-            LogUnmatched(asset, address, incoming, $"memo type {transaction.MemoType}");
-            return;
-        }
-        var memo = (transaction.MemoValue ?? "").Trim();
-        if (memo.Length == 0)
-        {
-            LogUnmatched(asset, address, incoming, "no memo");
+            LogUnmatched(asset, address, incoming, problem);
             return;
         }
 
@@ -224,7 +230,14 @@ public class StellarListener(
 
         var entity = await paymentService.AddPayment(paymentData, [operation.TransactionHash]);
         if (entity is null)
+        {
+            // BTCPay answers null for a duplicate, but also when the database refused the write for
+            // another reason. Only a payment that is really on the invoice may be skipped.
+            var current = await invoiceRepository.GetInvoice(invoice.Id);
+            if (current != null && !IsRecorded(current, pmi, paymentData.Id))
+                throw new InvalidOperationException($"BTCPay did not save payment {paymentData.Id} for invoice {invoice.Id}");
             return;
+        }
 
         if (incoming.PaidWith is null)
             logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} in transaction {TransactionHash}",
@@ -247,6 +260,20 @@ public class StellarListener(
             $"{s.SourceAmount} {AssetLabel(s.SourceAssetType, s.SourceAssetCode)}"),
         _ => null
     };
+
+    // The memo to match on, or the reason why this payment cannot be matched to an invoice.
+    internal static (string Memo, string Problem) ReadMemo(string memoType, string memoValue)
+    {
+        if (memoType == "none")
+            return (null, "no memo");
+        if (memoType != "text" && memoType != "id")
+            return (null, $"memo type {memoType}");
+        var memo = (memoValue ?? "").Trim();
+        return memo.Length == 0 ? (null, "no memo") : (memo, null);
+    }
+
+    internal static bool IsRecorded(InvoiceEntity invoice, BTCPayServer.Payments.PaymentMethodId paymentMethodId, string paymentId) =>
+        invoice.GetPayments(false).Any(p => p.Id == paymentId && p.PaymentMethodId == paymentMethodId);
 
     internal static string AssetLabel(string assetType, string assetCode) =>
         assetType == "native" ? "XLM" : assetCode;

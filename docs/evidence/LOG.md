@@ -78,3 +78,8 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - Varial Wallet 5.54.0 (formerly Freighter) from the Chrome Web Store, with a new testnet account funded by Friendbot. The "Pay with Varial" button appeared in the checkout, the wallet asked to connect and then to approve the payment, and both invoices settled.
 - XLM invoice QF7HZ5nTNuAXhsZm1zP34h: 8.9907927 XLM paid in transaction d82c9e870d21b0b79b1d7dbcc016f0286ce6bce194784f2f7cd844b851bf58dd.
 - USDC invoice B56DNxXZyowEb8PKoghVaU: the wallet held no USDC, so Tillstone built a path payment. The store received 1.0000000 USDC for 0.4601507 XLM (send max 0.4693538) in transaction ac40f63f625f30e42164b49c9796f6f1309892d0ac0630f232fc5386171d0e46.
+
+### 2026-12-21: a payment the database refuses is no longer lost
+
+- BTCPay's AddPayment returns null for a duplicate, but also when the database refuses the write. The listener treated both as a duplicate and moved on, so such a payment never reached the invoice.
+- Reproduced in the demo with a temporary database trigger that refuses new payments. Before the fix, invoice DuQe2QRZvwCoWj6XtrDMyC stayed New after the trigger was removed, although transaction ba83edc4fea67b534d2c0f526756c0a453909e55b62a8184c48354d13b69e626 had arrived. After the fix, invoice JDydK5tWDqHyJRS2P38V1b was marked Settled once the trigger was gone, transaction 1c739e9a36f98491d0625423d87469b9d8de8bd5f44b80d0baf00412f40c9c63.

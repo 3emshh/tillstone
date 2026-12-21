@@ -192,3 +192,37 @@ public class WalletPaymentTests
         Assert.False(UIStellarWalletController.IsPaymentFor(BuildTransaction("123", payment, payment), Store, Usdc, "123")); // two operations
     }
 }
+
+public class ListenerTests
+{
+    [Theory]
+    [InlineData("text", "123", "123", null)]
+    [InlineData("id", "123", "123", null)]
+    [InlineData("text", " 123 ", "123", null)]
+    [InlineData("none", null, null, "no memo")]
+    [InlineData("text", "", null, "no memo")]
+    [InlineData("hash", "abc", null, "memo type hash")]
+    public void ReadsTextAndIdMemosAndExplainsTheRest(string memoType, string? memoValue, string? memo, string? problem)
+    {
+        var result = StellarListener.ReadMemo(memoType, memoValue);
+        Assert.Equal(memo, result.Memo);
+        Assert.Equal(problem, result.Problem);
+    }
+
+    [Fact]
+    public void OnlyAPaymentThatIsOnTheInvoiceCountsAsRecorded()
+    {
+        var xlm = StellarNetwork.Testnet.Xlm.PaymentMethodId;
+        var usdc = StellarNetwork.Testnet.Usdc.PaymentMethodId;
+#pragma warning disable CS0618 // Payments is the only way to fill an invoice without a database
+        var invoice = new BTCPayServer.Services.Invoices.InvoiceEntity
+        {
+            Payments = [new BTCPayServer.Services.Invoices.PaymentEntity { Id = "1", PaymentMethodId = xlm }]
+        };
+#pragma warning restore CS0618
+        Assert.True(StellarListener.IsRecorded(invoice, xlm, "1"));
+        Assert.False(StellarListener.IsRecorded(invoice, xlm, "2"));
+        Assert.False(StellarListener.IsRecorded(invoice, usdc, "1"));
+        Assert.False(StellarListener.IsRecorded(new BTCPayServer.Services.Invoices.InvoiceEntity(), xlm, "1"));
+    }
+}

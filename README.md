@@ -99,6 +99,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - The listener keeps one Horizon cursor per store address, so it continues where it left off and keeps watching addresses after their invoices expire. If it reads a payment again after an error, BTCPay refuses the duplicate.
 - If one store address cannot be read (for example an account that is not funded yet), the listener logs a warning once and keeps handling every other address.
 - Each payment is stored with its Stellar operation id, so BTCPay refuses duplicates.
+- If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really on the invoice.
 - The plugin is built and packed the same way BTCPay's Plugin Builder does it (`dotnet publish`, then `BTCPayServer.PluginPacker`). The demo runs it inside the official `btcpayserver/btcpayserver:2.5.1` image.
 
 ## Not done yet
