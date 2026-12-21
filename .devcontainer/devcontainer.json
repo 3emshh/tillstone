@@ -1,0 +1,17 @@
+{
+  "name": "Tillstone demo",
+  "image": "mcr.microsoft.com/devcontainers/base:noble",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {}
+  },
+  "forwardPorts": [14142],
+  "portsAttributes": {
+    "14142": {
+      "label": "BTCPay Server",
+      "onAutoForward": "notify"
+    }
+  },
+  "postCreateCommand": "docker compose -f demo/docker-compose.yml --profile tools pull",
+  "postStartCommand": "docker compose -f demo/docker-compose.yml up -d",
+  "postAttachCommand": "bash demo/codespace.sh"
+}

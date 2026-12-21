@@ -37,7 +37,23 @@ docker compose -f demo/docker-compose.yml --profile tools build
 docker compose -f demo/docker-compose.yml up -d
 ```
 
-Open http://localhost:14142. The first account you register becomes the server admin. Create a store.
+### See it work
+
+One more command prepares everything:
+
+```sh
+docker compose -f demo/docker-compose.yml run --rm testpayer setup
+```
+
+It waits for BTCPay Server and then creates a demo login, a store, two funded testnet accounts and two invoices. It prints the login, a checkout link for each invoice, and the command that pays it. Open a link, run its command, and the checkout changes to paid a few seconds later. The first invoice is paid in XLM. The second one asks for USDC and is paid by a customer who only has XLM.
+
+You can also pay with a browser wallet, see [Pay with the Varial browser wallet](#pay-with-the-varial-browser-wallet).
+
+If you downloaded the images before, get the latest ones first with `docker compose -f demo/docker-compose.yml --profile tools pull`.
+
+### Set it up by hand
+
+Skip this and the next four sections if you used `setup`. Open http://localhost:14142. The first account you register becomes the server admin. Create a store.
 
 ### Two testnet accounts
 
@@ -137,6 +153,8 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - A security review.
 
 ## Development
+
+The build and the tests need the BTCPay Server submodule. If you cloned without it, run `git submodule update --init --recursive` first.
 
 Build the plugin with `dotnet build src/Tillstone/Tillstone.csproj -c Debug`. To load it into a local BTCPay checkout for debugging, follow the plugin guide in `submodules/btcpayserver/docs/developers/plugins/`.
 
