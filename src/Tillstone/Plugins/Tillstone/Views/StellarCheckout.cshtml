@@ -1,7 +1,12 @@
 @model BTCPayServer.Models.InvoicingModels.CheckoutModel
+@inject Tillstone.Payments.StellarNetwork Network
 
 <template id="tillstone-stellar-checkout-body">
     <div class="payment-box">
+        @if (Network != Tillstone.Payments.StellarNetwork.Mainnet)
+        {
+            <div class="text-center mb-2"><span class="badge text-bg-warning" id="TillstoneTestnetBadge">Stellar testnet: test coins only</span></div>
+        }
         <div v-if="model.invoiceBitcoinUrlQR" class="qr-container">
             <div>
                 <qrcode :value="model.invoiceBitcoinUrlQR" tag="div" :options="qrOptions" />
@@ -34,11 +39,12 @@
         <div class="alert alert-warning small mt-3 mb-0" role="note">
             Always include the memo. Without it, the payment cannot be matched to this invoice.
         </div>
-        <a v-if="model.invoiceBitcoinUrl" class="btn btn-primary rounded-pill w-100 mt-3" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">Open in wallet</a>
-        <div v-if="walletAvailable" class="mt-2">
-            <button type="button" class="btn btn-secondary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy" v-on:click="payWithWallet" v-text="walletBusy ? 'Waiting for your wallet...' : 'Pay with Varial'"></button>
+        <div v-if="walletAvailable" class="mt-3">
+            <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy" v-on:click="payWithWallet" v-text="walletBusy ? 'Waiting for your wallet...' : 'Pay with Varial'"></button>
+            <p v-if="model.paymentMethodId === 'USDC-STELLAR'" class="small text-center text-muted mt-2 mb-0" id="TillstoneUsdcHint" v-text="`No USDC? Varial can pay with XLM, and the store still receives exactly ${model.due} USDC.`"></p>
             <p v-if="walletMessage" class="small text-center mt-2 mb-0" :class="walletError ? 'text-danger' : 'text-muted'" v-text="walletMessage" id="TillstoneWalletMessage"></p>
         </div>
+        <a v-if="model.invoiceBitcoinUrl" class="btn rounded-pill w-100" :class="walletAvailable ? 'btn-secondary mt-2' : 'btn-primary mt-3'" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">Open in wallet</a>
     </div>
 </template>
 
