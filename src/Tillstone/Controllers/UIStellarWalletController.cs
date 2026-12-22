@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Authorization;
@@ -33,8 +35,9 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
     // needed at that moment; the SDK default of 100 can be refused when the network is busy.
     internal const uint MaxFee = 200_000;
 
-    // Limits build and submit per IP address, see Plugin.Execute for the rate.
+    // Limit build and submit, per visitor and for the whole server. See Plugin.Execute for the rates.
     internal const string RateLimitZone = "tillstone-wallet";
+    internal const string ServerRateLimitZone = "tillstone-wallet-server";
     internal const string TooManyAttempts = "Too many attempts, so nothing was sent. Wait a minute and try again.";
 
     public class BuildRequest
@@ -200,8 +203,22 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
                && text.MemoTextValue == memo;
     }
 
+    // The visitor's own limit goes first, so calls that it refuses do not count for the whole server.
     private async Task<bool> IsRateLimited() =>
-        !await rateLimits.Throttle(RateLimitZone, HttpContext.Connection.RemoteIpAddress?.ToString(), HttpContext.RequestAborted);
+        !await rateLimits.Throttle(RateLimitZone, VisitorKey(HttpContext.Connection.RemoteIpAddress), HttpContext.RequestAborted)
+        || !await rateLimits.Throttle(ServerRateLimitZone, "all", HttpContext.RequestAborted);
+
+    // One IPv6 connection has a whole /64 of addresses, so those count as one visitor.
+    private static string VisitorKey(IPAddress address)
+    {
+        if (address is null)
+            return "unknown";
+        if (address.IsIPv4MappedToIPv6)
+            address = address.MapToIPv4();
+        return address.AddressFamily == AddressFamily.InterNetworkV6
+            ? Convert.ToHexString(address.GetAddressBytes(), 0, 8)
+            : address.ToString();
+    }
 
     private async Task<(StellarAsset Asset, PaymentPrompt Prompt, string Memo, string Error)> GetOpenPrompt(
         string invoiceId, string paymentMethodId)

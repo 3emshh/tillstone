@@ -46,10 +46,11 @@ public class Plugin : BaseBTCPayServerPlugin
 
     public override void Execute(Microsoft.AspNetCore.Builder.IApplicationBuilder applicationBuilder, System.IServiceProvider applicationBuilderApplicationServices)
     {
-        // The wallet endpoints are public and ask Horizon. One IP address gets 10 calls at once and then one
-        // every 6 seconds, so a single visitor cannot use up the Horizon requests the listener needs.
-        applicationBuilderApplicationServices.GetRequiredService<NicolasDorier.RateLimits.IRateLimitService>()
-            .SetZone($"zone={Controllers.UIStellarWalletController.RateLimitZone} rate=10r/min burst=10 nodelay");
+        // The wallet endpoints are public and ask Horizon. One visitor gets 10 calls at once and all visitors together
+        // get 30, both followed by one every 6 seconds. That leaves the listener the Horizon requests it needs.
+        var rateLimits = applicationBuilderApplicationServices.GetRequiredService<NicolasDorier.RateLimits.IRateLimitService>();
+        rateLimits.SetZone($"zone={Controllers.UIStellarWalletController.RateLimitZone} rate=10r/min burst=10 nodelay");
+        rateLimits.SetZone($"zone={Controllers.UIStellarWalletController.ServerRateLimitZone} rate=10r/min burst=30 nodelay");
     }
 
     private static void RegisterAsset(IServiceCollection services, StellarNetwork network, StellarAsset asset, params string[] rateRules)

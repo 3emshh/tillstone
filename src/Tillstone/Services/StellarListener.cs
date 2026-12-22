@@ -237,8 +237,9 @@ public class StellarListener(
         return pause > PollInterval ? pause : PollInterval;
     }
 
+    // Horizon can ask for much longer. One request every two minutes shows whether it answers again.
     internal static TimeSpan PauseWhenLimited(TimeSpan? retryAfter) =>
-        TimeSpan.FromSeconds(Math.Clamp((retryAfter ?? TimeSpan.FromMinutes(1)).TotalSeconds, 5, 3600));
+        TimeSpan.FromSeconds(Math.Clamp((retryAfter ?? TimeSpan.FromMinutes(1)).TotalSeconds, 5, 120));
 
     private async Task ProcessAddress(Round round, string address, CancellationToken cancellationToken)
     {

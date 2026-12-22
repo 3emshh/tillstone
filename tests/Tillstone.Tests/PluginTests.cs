@@ -264,10 +264,11 @@ public class ListenerPacingTests
         Assert.Equal(expected, StellarListener.IsFromBeforeReset(cursor, latestLedger));
 
     [Fact]
-    public void WaitsAsLongAsHorizonAsks()
+    public void WaitsAsLongAsHorizonAsksUpToTwoMinutes()
     {
         Assert.Equal(TimeSpan.FromSeconds(42), StellarListener.PauseWhenLimited(TimeSpan.FromSeconds(42)));
         Assert.Equal(TimeSpan.FromMinutes(1), StellarListener.PauseWhenLimited(null));
-        Assert.Equal(TimeSpan.FromHours(1), StellarListener.PauseWhenLimited(TimeSpan.FromDays(100)));
+        Assert.Equal(TimeSpan.FromMinutes(2), StellarListener.PauseWhenLimited(TimeSpan.FromMinutes(2)));
+        Assert.Equal(TimeSpan.FromMinutes(2), StellarListener.PauseWhenLimited(TimeSpan.FromHours(1)));
     }
 }
