@@ -16,10 +16,12 @@
     <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
   </PropertyGroup>
 
-  <!-- EF tooling needs the host's dependencies in development, but not in Release packages. -->
+  <!-- EF tooling needs the host's dependencies in development, but not in Release packages.
+  Without the property BTCPay Server's own web files end up in the package. In Debug it makes MSBuild compile BTCPay
+  Server twice at the same time, with and without it, to the same files. Then dotnet build Tillstone.slnx often fails. -->
   <ItemDefinitionGroup>
     <ProjectReference>
-      <Properties>StaticWebAssetsEnabled=false</Properties>
+      <Properties Condition="'$(Configuration)' == 'Release'">StaticWebAssetsEnabled=false</Properties>
       <Private Condition="'$(Configuration)' == 'Release'">false</Private>
       <ExcludeAssets Condition="'$(Configuration)' == 'Release'">runtime;native;build;buildTransitive;contentFiles</ExcludeAssets>
     </ProjectReference>
