@@ -29,10 +29,19 @@ public interface IStellarRefundStore
     Task SavePayment(PaymentEntity payment);
 }
 
-public class StellarRefundStore(InvoiceRepository invoiceRepository, PaymentService paymentService) : IStellarRefundStore
+public class StellarRefundStore(InvoiceRepository invoiceRepository) : IStellarRefundStore
 {
     public Task<InvoiceEntity> GetInvoice(string invoiceId) => invoiceRepository.GetInvoice(invoiceId);
-    public Task SavePayment(PaymentEntity payment) => paymentService.UpdatePayments([payment]);
+
+    // Not with BTCPay's PaymentService.UpdatePayments: that finds a payment by its id only, and fails when a contract
+    // paid in two assets in one operation. Those two payments have the same id and another payment method.
+    public async Task SavePayment(PaymentEntity payment)
+    {
+        await using var context = invoiceRepository.DbContextFactory.CreateContext();
+        var saved = await context.Payments.FindAsync(payment.Id, payment.PaymentMethodId.ToString());
+        saved.SetBlob(payment);
+        await context.SaveChangesAsync();
+    }
 }
 
 // The message is written for the merchant.

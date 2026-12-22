@@ -46,7 +46,8 @@ public class UIStellarRefundController(StellarRefundService refunds, Transaction
             Paid = UIStellarWalletController.Format(payment.Payment.Value),
             Refundable = UIStellarWalletController.Format(payment.Refundable),
             CanRefund = payment.Refundable > 0,
-            From = payment.Details.From,
+            // A contract cannot be paid back this way, so the merchant has to ask the customer for an address.
+            From = StellarAddress.Validate(payment.Details.From) is null ? payment.Details.From : "",
             Refunds = payment.Details.Refunds
                 .Select(r => (r, transactionLinks.GetTransactionLink(payment.Asset.PaymentMethodId, r.TransactionHash)))
                 .ToList()

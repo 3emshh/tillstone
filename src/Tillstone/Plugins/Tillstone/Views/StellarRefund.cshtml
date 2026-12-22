@@ -241,7 +241,7 @@
                     <div class="form-group">
                         <label for="Address" class="form-label">Customer's Stellar address</label>
                         <input id="Address" class="form-control font-monospace" value="@Model.From" placeholder="G..." spellcheck="false" required />
-                        <div class="form-text">Filled in with the address the payment came from.</div>
+                        <div class="form-text">@(string.IsNullOrEmpty(Model.From) ? "This payment came from a contract, so ask the customer for the address." : "Filled in with the address the payment came from.")</div>
                     </div>
                     <div class="form-group">
                         <label for="Amount" class="form-label">Amount</label>
