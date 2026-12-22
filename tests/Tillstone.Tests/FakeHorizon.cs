@@ -17,8 +17,17 @@ internal sealed class FakeHorizon : HttpMessageHandler
     // Path and query of every request, in order.
     public List<string> Requests { get; } = new();
 
+    public long LatestLedger { get; set; } = 66_000_050;
+
+    // The oldest ledger this Horizon still has.
+    public long ElderLedger { get; set; } = 60_000_000;
+
+    public double SecondsPerLedger { get; set; } = 5;
+
     // Return a response to answer a request in another way, or null for the normal answer.
     public Func<Uri, HttpResponseMessage?> Intercept { get; set; } = _ => null;
+
+    public long LedgerAt(DateTimeOffset time) => LatestLedger - (long)((DateTimeOffset.UtcNow - time).TotalSeconds / SecondsPerLedger);
 
     public string CreateAccount()
     {
@@ -39,8 +48,37 @@ internal sealed class FakeHorizon : HttpMessageHandler
     private HttpResponseMessage Answer(Uri uri) => uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
     {
         ["accounts", var address, "payments"] when accounts.TryGetValue(address, out var records) => Payments(records, uri),
+        ["ledgers", var ledger] => Ledger(long.Parse(ledger, CultureInfo.InvariantCulture)),
+        [] => Root(),
         _ => Status(HttpStatusCode.NotFound)
     };
+
+    private HttpResponseMessage Ledger(long ledger)
+    {
+        if (ledger > LatestLedger)
+            return Status(HttpStatusCode.NotFound);
+        if (ledger < ElderLedger)
+            return Status(HttpStatusCode.Gone);
+        var closedAt = DateTimeOffset.UtcNow.AddSeconds(-SecondsPerLedger * (LatestLedger - ledger));
+        return Json(new JsonObject { ["sequence"] = ledger, ["closed_at"] = closedAt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture) });
+    }
+
+    private HttpResponseMessage Root() => Json(new JsonObject
+    {
+        ["_links"] = Links("account", "accounts", "account_transactions", "assets", "claimable_balances", "effects", "fee_stats",
+            "ledger", "ledgers", "liquidity_pools", "offer", "offers", "operation", "operations", "order_book", "payments", "self",
+            "strict_receive_paths", "strict_send_paths", "trade_aggregations", "trades", "transaction", "transactions"),
+        ["horizon_version"] = "test",
+        ["core_version"] = "test",
+        ["history_latest_ledger"] = LatestLedger,
+        ["history_latest_ledger_closed_at"] = "2026-12-22T15:01:00Z",
+        ["history_elder_ledger"] = ElderLedger,
+        ["core_latest_ledger"] = LatestLedger,
+        ["network_passphrase"] = "test",
+        ["current_protocol_version"] = 30,
+        ["core_supported_protocol_version"] = 30,
+        ["supported_protocol_version"] = 30
+    });
 
     private static HttpResponseMessage Payments(List<JsonObject> records, Uri uri)
     {

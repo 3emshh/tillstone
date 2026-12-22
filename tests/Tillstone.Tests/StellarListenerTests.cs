@@ -80,7 +80,9 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
         Assert.SkipUnless(ListenerDatabase.IsAvailable, "TESTS_POSTGRES is not set. The listener tests need a Postgres server, see Development in README.md.");
         await Execute("""
             ALTER TABLE "Payments" DROP CONSTRAINT IF EXISTS refused;
-            TRUNCATE "Invoices", "Stores", "Settings" CASCADE;
+            DELETE FROM "Invoices";
+            DELETE FROM "Stores";
+            DELETE FROM "Settings";
             """);
         events = database.Tester.CreateEventAggregator();
         events.Subscribe<InvoiceEvent>((_, e) =>
@@ -350,6 +352,8 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
     {
         await CreateInvoice(horizon.CreateAccount());
         await CreateInvoice(horizon.CreateAccount());
+        await Poll();
+        horizon.Requests.Clear();
         horizon.Intercept = _ => FakeHorizon.TooManyRequests(17);
 
         Assert.Equal(TimeSpan.FromSeconds(17), await Poll());
@@ -379,12 +383,237 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
         Assert.Equal("Tillstone: error while polling Stellar", Assert.Single(logger.Of(LogLevel.Error)));
     }
 
+    [Theory]
+    [InlineData(101, 1)]
+    [InlineData(1500, 5)]
+    public async Task FindsAPaymentWithManyNewerOperationsBehindIt(int newerOperations, int pagesInTheFirstRound)
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address, DateTimeOffset.UtcNow.AddHours(-1));
+        var ledger = horizon.LedgerAt(invoice.InvoiceTime.AddMinutes(1));
+        horizon.Add(address, HorizonRecords.Payment(ledger, address, "10.0000000", Memo(invoice)));
+        AddOtherPayments(address, ledger, newerOperations);
+
+        var pause = await Poll();
+
+        Assert.Equal([HorizonRecords.Id(ledger)], await PaymentIds(invoice));
+        Assert.Equal(pagesInTheFirstRound, PaymentRequests(address).Count());
+        // The first round also asks for the root page and one ledger.
+        Assert.Equal(pagesInTheFirstRound + 2, horizon.Requests.Count);
+        Assert.Equal(StellarListener.PauseAfter(horizon.Requests.Count), pause);
+
+        await Poll();
+
+        Assert.Equal(HorizonRecords.Id(ledger, newerOperations + 1), (await SavedState()).Cursors[address]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FindsAPaymentAfterHorizonWasAwayUntilTheInvoiceExpired(bool restart)
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address, DateTimeOffset.UtcNow.AddHours(-1));
+        var ledger = horizon.LedgerAt(invoice.InvoiceTime.AddMinutes(1));
+        horizon.Add(address, HorizonRecords.Payment(ledger, address, "10.0000000", Memo(invoice)));
+        horizon.Intercept = _ => throw new HttpRequestException("Connection refused");
+        await Poll();
+        await invoices.UpdateInvoiceStatus(invoice.Id, new InvoiceState(InvoiceStatus.Expired, InvoiceExceptionStatus.None));
+        await Poll();
+        Assert.Empty(await PaymentIds(invoice));
+
+        horizon.Intercept = _ => null;
+        if (restart)
+            listener = CreateListener();
+        await Poll();
+
+        Assert.Equal([HorizonRecords.Id(ledger)], await PaymentIds(invoice));
+        var state = await SavedState();
+        Assert.Equal(HorizonRecords.Id(ledger), state.Cursors[address]);
+        Assert.Empty(state.WaitingSince);
+    }
+
+    [Fact]
+    public async Task SavesANewAddressBeforeTheFirstRequestToHorizon()
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        var older = await CreateInvoice(address, invoice.InvoiceTime.AddMinutes(-10));
+        await CreateInvoice(address, invoice.InvoiceTime.AddMinutes(-5));
+        Dictionary<string, DateTimeOffset>? waiting = null;
+        horizon.Intercept = _ =>
+        {
+            waiting ??= SavedState().GetAwaiter().GetResult().WaitingSince;
+            return null;
+        };
+
+        await Poll();
+
+        Assert.Equal(new Dictionary<string, DateTimeOffset> { [address] = older.InvoiceTime }, waiting);
+    }
+
+    [Fact]
+    public async Task KeepsTheFirstPageWhenTheSecondIsRefused()
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        horizon.Add(address, HorizonRecords.Payment(Ledger, address, "1.0000000", Memo(invoice)));
+        AddOtherPayments(address, Ledger, HorizonClient.PageSize - 1);
+        horizon.Add(address, HorizonRecords.Payment(Ledger + 1, address, "2.0000000", Memo(invoice)));
+        horizon.Intercept = _ => PaymentRequests(address).Count() == 2 ? FakeHorizon.TooManyRequests(17) : null;
+
+        Assert.Equal(TimeSpan.FromSeconds(17), await Poll());
+
+        var endOfFirstPage = HorizonRecords.Id(Ledger, HorizonClient.PageSize);
+        Assert.Equal(endOfFirstPage, (await SavedState()).Cursors[address]);
+        Assert.Equal([HorizonRecords.Id(Ledger)], await PaymentIds(invoice));
+
+        await Poll();
+
+        Assert.EndsWith($"cursor={endOfFirstPage}", PaymentRequests(address).Last());
+        Assert.Equal([HorizonRecords.Id(Ledger), HorizonRecords.Id(Ledger + 1)], await PaymentIds(invoice));
+    }
+
+    [Fact]
+    public async Task ReadsNoFurtherPageWhenAPaymentIsNotSaved()
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        horizon.Add(address, HorizonRecords.Payment(Ledger, address, "1.0000000", Memo(invoice)));
+        AddOtherPayments(address, Ledger, HorizonClient.PageSize);
+        await Execute($"""ALTER TABLE "Payments" ADD CONSTRAINT refused CHECK ("Id" <> '{HorizonRecords.Id(Ledger)}')""");
+
+        await Poll();
+
+        Assert.Single(PaymentRequests(address));
+        Assert.Single(logger.Of(LogLevel.Error));
+    }
+
+    [Fact]
+    public async Task ContinuesFromCursorsSavedByAnOlderVersion()
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        var newAddress = horizon.CreateAccount();
+        var newInvoice = await CreateInvoice(newAddress);
+        horizon.Add(address, HorizonRecords.Payment(Ledger, address, "10.0000000", Memo(invoice)));
+        horizon.Add(newAddress, HorizonRecords.Payment(Ledger, newAddress, "10.0000000", Memo(newInvoice), transaction: 2));
+        var cursor = HorizonRecords.Id(Ledger - 1_000_000);
+        await Execute($$"""INSERT INTO "Settings" ("Id", "Value") VALUES ('{{StateKey}}', '{"Cursors": {"{{address}}": "{{cursor}}"} }')""");
+
+        await Poll();
+
+        Assert.EndsWith($"cursor={cursor}", Assert.Single(PaymentRequests(address)));
+        Assert.Equal([HorizonRecords.Id(Ledger)], await PaymentIds(invoice));
+        Assert.Equal([HorizonRecords.Id(Ledger, 2)], await PaymentIds(newInvoice));
+        Assert.Equal([address, newAddress], (await SavedState()).Cursors.Keys.OrderBy(a => a != address));
+    }
+
+    [Fact]
+    public async Task FindsAPaymentWhenLedgersCloseFasterThanOnePerSecond()
+    {
+        horizon.SecondsPerLedger = 0.5;
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address, DateTimeOffset.UtcNow.AddHours(-1));
+        var ledger = horizon.LedgerAt(invoice.InvoiceTime.AddMinutes(1));
+        horizon.Add(address, HorizonRecords.Payment(ledger, address, "10.0000000", Memo(invoice)));
+
+        await Poll();
+
+        Assert.Equal([HorizonRecords.Id(ledger)], await PaymentIds(invoice));
+    }
+
+    [Fact]
+    public async Task StartsAtTheOldestLedgerHorizonStillHas()
+    {
+        horizon.ElderLedger = horizon.LatestLedger - 700;
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address, DateTimeOffset.UtcNow.AddHours(-1));
+        horizon.Add(address, HorizonRecords.Payment(horizon.ElderLedger, address, "10.0000000", Memo(invoice)));
+
+        await Poll();
+
+        Assert.Equal([HorizonRecords.Id(horizon.ElderLedger)], await PaymentIds(invoice));
+    }
+
+    [Theory]
+    [InlineData("404")]
+    [InlineData("429")]
+    [InlineData("500")]
+    [InlineData("timeout")]
+    public async Task TriesAgainWhenTheFirstLedgerCannotBeChecked(string answer)
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        horizon.Add(address, HorizonRecords.Payment(Ledger, address, "10.0000000", Memo(invoice)));
+        horizon.Intercept = uri => !uri.AbsolutePath.StartsWith("/ledgers/") ? null
+            : answer == "timeout" ? throw new TaskCanceledException("The request timed out")
+            : FakeHorizon.Status((HttpStatusCode)int.Parse(answer));
+
+        await Poll();
+
+        Assert.Empty(PaymentRequests(address));
+        var state = await SavedState();
+        Assert.Empty(state.Cursors);
+        Assert.Equal([address], state.WaitingSince.Keys);
+
+        horizon.Intercept = _ => null;
+        await Poll();
+
+        Assert.Equal([HorizonRecords.Id(Ledger)], await PaymentIds(invoice));
+        Assert.Empty((await SavedState()).WaitingSince);
+    }
+
+    [Theory]
+    [InlineData(60)] // the calculation ends below 0
+    [InlineData(101)] // and here on ledger 1 or just below
+    public async Task ReadsAYoungChainFromTheStart(long latestLedger)
+    {
+        horizon.LatestLedger = latestLedger;
+        horizon.ElderLedger = 1;
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        horizon.Add(address, HorizonRecords.Payment(1, address, "10.0000000", Memo(invoice)));
+
+        await Poll();
+
+        Assert.DoesNotContain(horizon.Requests, r => r.StartsWith("/ledgers/"));
+        Assert.EndsWith("cursor=0", Assert.Single(PaymentRequests(address)));
+        Assert.Equal([HorizonRecords.Id(1)], await PaymentIds(invoice));
+    }
+
+    [Fact]
+    public async Task AsksForTheLatestLedgerOncePerRound()
+    {
+        listener = CreateListener(network: StellarNetwork.Testnet);
+        var known = horizon.CreateAccount();
+        var invoice = await CreateInvoice(known);
+        horizon.Add(known, HorizonRecords.Payment(Ledger, known, "10.0000000", Memo(invoice)));
+        await CreateInvoice(horizon.CreateAccount());
+        await CreateInvoice(horizon.CreateAccount());
+        // A cursor from before a testnet reset, so this round also needs the latest ledger for the reset check.
+        await CreateSettings().UpdateSetting(new StellarListenerState { Cursors = { [known] = HorizonRecords.Id(horizon.LatestLedger + 2000) } }, StateKey);
+
+        var pause = await Poll();
+
+        Assert.Single(horizon.Requests, r => r == "/");
+        Assert.Equal(StellarListener.PauseAfter(horizon.Requests.Count), pause);
+        Assert.Equal([HorizonRecords.Id(Ledger)], await PaymentIds(invoice));
+        Assert.Equal(3, (await SavedState()).Cursors.Count);
+    }
+
+    // Payments to the same address that belong to no invoice, in the ledger given, after transaction 1.
+    private void AddOtherPayments(string address, long ledger, int count) =>
+        horizon.Add(address, Enumerable.Range(2, count).Select(i => HorizonRecords.Payment(ledger, address, "1.0000000", null, transaction: i)).ToArray());
+
+    private IEnumerable<string> PaymentRequests(string address) => horizon.Requests.Where(r => r.StartsWith($"/accounts/{address}/payments?"));
+
     private Task<TimeSpan> Poll() => listener.PollOnce(Cancellation);
 
     // A new listener has nothing in memory, like after a restart of BTCPay Server.
-    private StellarListener CreateListener(ISettingsRepository? settings = null)
+    private StellarListener CreateListener(ISettingsRepository? settings = null, StellarNetwork? network = null)
     {
-        var network = StellarNetwork.Mainnet;
+        network ??= StellarNetwork.Mainnet;
         var http = new HttpClient(horizon);
         return new StellarListener(settings ?? CreateSettings(), invoices,
             new PaymentService(events, database.Tester.CreateContextFactory(), handlers, invoices), handlers, events, network,
@@ -398,7 +627,7 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
         await CreateSettings().GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
 
     // Follows the steps of BTCPay's invoice controller, with fixed rates.
-    private async Task<InvoiceEntity> CreateInvoice(string address)
+    private async Task<InvoiceEntity> CreateInvoice(string address, DateTimeOffset? invoiceTime = null)
     {
         var store = new StoreData { Id = Guid.NewGuid().ToString("N"), StoreName = "Test store" };
         store.SetStoreBlob(new StoreBlob());
@@ -413,6 +642,7 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
         var invoice = invoices.CreateNewInvoice(store.Id);
         invoice.Currency = "USD";
         invoice.Price = 10m;
+        invoice.InvoiceTime = invoiceTime?.TruncateMilliSeconds() ?? invoice.InvoiceTime;
         invoice.ExpirationTime = invoice.InvoiceTime.AddMinutes(15);
         invoice.MonitoringExpiration = invoice.ExpirationTime.AddDays(1);
         invoice.AddRate(new CurrencyPair("XLM", "USD"), 1m);

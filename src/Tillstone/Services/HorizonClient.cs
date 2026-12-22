@@ -12,19 +12,30 @@ using StellarDotnetSdk.Requests;
 
 namespace Tillstone.Services;
 
-// Reads payments from Horizon. The SDK refuses a whole page when one record has a form it does not know,
+// Reads payments and ledger times from Horizon. The SDK refuses a whole page when one record has a form it does not know,
 // so the listener gets the raw records here and reads them one by one, see IncomingPayment.
 public class HorizonClient(HttpClient http, string horizonUrl)
 {
     public const int PageSize = 200;
 
-    // The payments after the cursor, oldest first. Without a cursor: the latest 100.
+    // The payments after the cursor, oldest first.
     public async Task<List<JsonElement>> GetPayments(string address, string cursor, CancellationToken cancellationToken)
     {
-        var range = cursor is null ? "order=desc&limit=100" : $"order=asc&limit={PageSize}&cursor={cursor}";
-        var page = await Get($"accounts/{address}/payments?join=transactions&{range}", cancellationToken);
-        var records = page.GetProperty("_embedded").GetProperty("records").EnumerateArray();
-        return (cursor is null ? records.Reverse() : records).ToList();
+        var page = await Get($"accounts/{address}/payments?join=transactions&order=asc&limit={PageSize}&cursor={cursor}", cancellationToken);
+        return page.GetProperty("_embedded").GetProperty("records").EnumerateArray().ToList();
+    }
+
+    // Returns null when the ledger is older than the history this Horizon keeps.
+    public async Task<DateTimeOffset?> GetLedgerCloseTime(long ledger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await Get($"ledgers/{ledger}", cancellationToken)).GetProperty("closed_at").GetDateTimeOffset();
+        }
+        catch (HttpResponseException e) when (e.StatusCode == (int)HttpStatusCode.Gone)
+        {
+            return null;
+        }
     }
 
     private async Task<JsonElement> Get(string path, CancellationToken cancellationToken)

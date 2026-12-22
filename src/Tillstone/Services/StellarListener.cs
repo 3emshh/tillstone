@@ -19,6 +19,9 @@ namespace Tillstone.Services;
 public class StellarListenerState
 {
     public Dictionary<string, string> Cursors { get; set; } = new();
+
+    // Addresses that have no cursor yet, with the time of their oldest open invoice.
+    public Dictionary<string, DateTimeOffset> WaitingSince { get; set; } = new();
 }
 
 // Polls Horizon for payments to each store address (plain payments and path payments), matches them
@@ -36,6 +39,7 @@ public class StellarListener(
     ILogger<StellarListener> logger) : BackgroundService
 {
     private const string StateKey = "Tillstone.StellarListenerState";
+    private const int MaxPagesPerRound = 5;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
     // Addresses that could not be read on the last poll, so the warning is logged once and not every 5 seconds.
@@ -48,6 +52,15 @@ public class StellarListener(
     private readonly Dictionary<string, long> lastRead = new();
     private long reads;
     private DateTimeOffset nextResetCheck = DateTimeOffset.MinValue;
+
+    // What one round of polling keeps track of.
+    private sealed class Round(StellarListenerState state)
+    {
+        public StellarListenerState State { get; } = state;
+        public bool Changed { get; set; }
+        public int Requests { get; set; }
+        public Task<StellarDotnetSdk.Responses.RootResponse> Root { get; set; }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -82,6 +95,7 @@ public class StellarListener(
     internal async Task<TimeSpan> PollOnce(CancellationToken cancellationToken)
     {
         var state = await settingsRepository.GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
+        var round = new Round(state);
         var openAddresses = new HashSet<string>();
         foreach (var asset in network.Assets)
         {
@@ -90,32 +104,33 @@ public class StellarListener(
             foreach (var invoice in invoices)
             {
                 var destination = invoice.GetPaymentPrompt(pmi)?.Destination;
-                if (!string.IsNullOrEmpty(destination))
-                    openAddresses.Add(destination);
+                if (string.IsNullOrEmpty(destination))
+                    continue;
+                openAddresses.Add(destination);
+                if (!state.Cursors.ContainsKey(destination)
+                    && (!state.WaitingSince.TryGetValue(destination, out var since) || invoice.InvoiceTime < since))
+                {
+                    state.WaitingSince[destination] = invoice.InvoiceTime;
+                    round.Changed = true;
+                }
             }
         }
+        // Saved before the first request to Horizon, so a new address is not forgotten when Horizon
+        // cannot be reached until after its invoice expired.
+        await SaveChanges(round);
 
-        var requests = 0;
-        var changed = false;
         if (network == StellarNetwork.Testnet && state.Cursors.Count > 0 && DateTimeOffset.UtcNow >= nextResetCheck)
-        {
-            requests++;
-            changed = await RestartAfterReset(state, cancellationToken);
-        }
+            await RestartAfterReset(round, cancellationToken);
 
         // Keep watching every store address seen before, so a payment that arrives after its
         // invoice expired is still recorded (BTCPay then marks the invoice as paid late).
         TimeSpan? limited = null;
-        foreach (var address in AddressesToRead(openAddresses, state.Cursors.Keys, lastRead))
+        foreach (var address in AddressesToRead(openAddresses, state.Cursors.Keys.Concat(state.WaitingSince.Keys), lastRead))
         {
-            requests++;
             lastRead[address] = ++reads;
-            state.Cursors.TryGetValue(address, out var cursor);
-            string newCursor;
             try
             {
-                // One read per address; each payment is matched to its asset below.
-                newCursor = await ProcessAddress(address, cursor, cancellationToken);
+                await ProcessAddress(round, address, cancellationToken);
             }
             catch (StellarDotnetSdk.Exceptions.TooManyRequestsException e)
             {
@@ -137,42 +152,56 @@ public class StellarListener(
             }
             if (failingAddresses.Remove(address))
                 logger.LogInformation("Tillstone: payments for {Address} can be read again", address);
-            if (newCursor != null && newCursor != cursor)
-            {
-                state.Cursors[address] = newCursor;
-                changed = true;
-            }
         }
 
-        if (changed)
-            await settingsRepository.UpdateSetting(state, StateKey);
-        return limited ?? PauseAfter(requests);
+        // For an address that failed halfway through a page.
+        await SaveChanges(round);
+        return limited ?? PauseAfter(round.Requests);
+    }
+
+    private async Task SaveChanges(Round round)
+    {
+        if (!round.Changed)
+            return;
+        await settingsRepository.UpdateSetting(round.State, StateKey);
+        round.Changed = false;
+    }
+
+    // Horizon's root page, with the oldest and the latest ledger it has. Asked for at most once per round.
+    private Task<StellarDotnetSdk.Responses.RootResponse> GetRoot(Round round)
+    {
+        if (round.Root is null)
+        {
+            round.Requests++;
+            round.Root = server.RootAsync();
+        }
+        return round.Root;
     }
 
     // Stellar testnet is reset now and then and starts again at ledger 1. The saved cursors then point
     // to a ledger that does not exist yet, and Horizon answers those with an empty page instead of an error.
-    private async Task<bool> RestartAfterReset(StellarListenerState state, CancellationToken cancellationToken)
+    private async Task RestartAfterReset(Round round, CancellationToken cancellationToken)
     {
         nextResetCheck = DateTimeOffset.UtcNow.AddHours(1);
         long latestLedger;
         try
         {
-            latestLedger = (await server.RootAsync()).HistoryLatestLedger;
+            latestLedger = (await GetRoot(round)).HistoryLatestLedger;
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             nextResetCheck = DateTimeOffset.UtcNow.AddMinutes(5);
             logger.LogWarning("Tillstone: could not check Stellar testnet for a reset, will try again: {Error}", e.Message);
-            return false;
+            return;
         }
 
-        var outdated = state.Cursors.Where(c => IsFromBeforeReset(c.Value, latestLedger)).Select(c => c.Key).ToList();
+        var outdated = round.State.Cursors.Where(c => IsFromBeforeReset(c.Value, latestLedger)).Select(c => c.Key).ToList();
         foreach (var address in outdated)
         {
-            state.Cursors[address] = "0";
+            round.State.Cursors[address] = "0";
+            round.Changed = true;
             logger.LogWarning("Tillstone: Stellar testnet was reset, reading payments for {Address} from the start", address);
         }
-        return outdated.Count > 0;
     }
 
     // The first 32 bits of a cursor are the ledger number. The margin of 1000 ledgers (over an hour)
@@ -201,12 +230,55 @@ public class StellarListener(
     internal static TimeSpan PauseWhenLimited(TimeSpan? retryAfter) =>
         TimeSpan.FromSeconds(Math.Clamp((retryAfter ?? TimeSpan.FromMinutes(1)).TotalSeconds, 5, 3600));
 
-    private async Task<string> ProcessAddress(string address, string cursor, CancellationToken cancellationToken)
+    private async Task ProcessAddress(Round round, string address, CancellationToken cancellationToken)
     {
-        // The first time an address is seen this reads its latest payments, so a payment made
-        // right after the first invoice is not missed.
-        var records = await horizon.GetPayments(address, cursor, cancellationToken);
-        var lastCursor = cursor;
+        var state = round.State;
+        if (!state.Cursors.ContainsKey(address))
+        {
+            state.Cursors[address] = await FindFirstCursor(round, state.WaitingSince[address], cancellationToken);
+            state.WaitingSince.Remove(address);
+            round.Changed = true;
+            await SaveChanges(round);
+        }
+
+        for (var page = 0; page < MaxPagesPerRound; page++)
+        {
+            round.Requests++;
+            var records = await horizon.GetPayments(address, state.Cursors[address], cancellationToken);
+            var allSaved = await ProcessRecords(round, address, records, cancellationToken);
+            await SaveChanges(round);
+            if (!allSaved || records.Count < HorizonClient.PageSize)
+                return;
+        }
+    }
+
+    // A cursor just before the first ledger that can hold a payment for an invoice from this time. The number of
+    // ledgers per second is not fixed, so the time of the ledger is checked. The margin of 5 minutes
+    // allows for a clock on this server that is not exact.
+    private async Task<string> FindFirstCursor(Round round, DateTimeOffset invoiceTime, CancellationToken cancellationToken)
+    {
+        var root = await GetRoot(round);
+        var distance = (long)Math.Ceiling(Math.Max(0, (DateTimeOffset.UtcNow - invoiceTime).TotalSeconds)) + 100;
+        while (true)
+        {
+            var ledger = root.HistoryLatestLedger - distance;
+            if (ledger <= 1)
+                return "0";
+            round.Requests++;
+            var closedAt = await horizon.GetLedgerCloseTime(ledger, cancellationToken);
+            if (closedAt is null)
+                return CursorBefore(root.HistoryElderLedger);
+            if (closedAt <= invoiceTime.AddMinutes(-5))
+                return CursorBefore(ledger);
+            distance *= 2;
+        }
+    }
+
+    private static string CursorBefore(long ledger) => (ledger << 32).ToString(CultureInfo.InvariantCulture);
+
+    // Moves the cursor past every record that is done. Returns false when BTCPay did not save a payment.
+    private async Task<bool> ProcessRecords(Round round, string address, List<JsonElement> records, CancellationToken cancellationToken)
+    {
         foreach (var record in records)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -225,13 +297,14 @@ public class StellarListener(
                     // Stop before this payment, so the next poll starts with it again and no payment is skipped.
                     if (failingPayments.Add(incoming.Id))
                         logger.LogError(e, "Tillstone: could not record the payment in transaction {TransactionHash}, will keep trying", incoming.TransactionHash);
-                    return lastCursor;
+                    return false;
                 }
             }
-            lastCursor = pagingToken;
+            round.State.Cursors[address] = pagingToken;
+            round.Changed = true;
         }
 
-        return lastCursor;
+        return true;
     }
 
     // Returns null when the record is not a payment. One that cannot be read must not hold up the payments after it.
