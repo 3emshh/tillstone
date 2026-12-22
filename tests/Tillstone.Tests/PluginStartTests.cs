@@ -27,6 +27,7 @@ public class PluginStartTests
     private static ServiceCollection Register(ChainName chain)
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         var bootstrap = new ServiceCollection().AddSingleton(new NBXplorerNetworkProvider(chain)).BuildServiceProvider();
         new Plugin().Execute(new PluginServiceCollection(services, bootstrap));
         return services;
