@@ -52,7 +52,7 @@ class DemoStore(string btcpayUrl, string statePath)
         {
             var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(10)).ToLowerInvariant();
             await Send(HttpMethod.Post, "api/v1/users", new { email = Email, password, isAdministrator = true, sendInvitationEmail = false }, null,
-                "This BTCPay Server already has an admin account that this command did not create. Follow the steps by hand in the README.");
+                "This BTCPay Server already has an admin account that this command did not create. Follow the steps in docs/manual-setup.md instead.");
             state.Password = password;
             SaveState(state);
         }
