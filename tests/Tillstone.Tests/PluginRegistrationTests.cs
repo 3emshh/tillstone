@@ -1,6 +1,8 @@
 using BTCPayServer;
+using BTCPayServer.Payments;
 using BTCPayServer.Plugins;
 using BTCPayServer.Rating;
+using BTCPayServer.Services.Invoices;
 using Microsoft.Extensions.DependencyInjection;
 using NBitcoin;
 using NBXplorer;
@@ -32,6 +34,40 @@ public class PluginRegistrationTests
     [MemberData(nameof(Networks))]
     public void UsesStellarMainnetOnlyWhenBTCPayRunsOnMainnet(string chain, string network) =>
         Assert.Equal(network, Assert.Single(Registered<StellarNetwork>(Register(new ChainName(chain)))).Name);
+
+    [Fact]
+    public void RegistersEveryAssetAsAPaymentMethod()
+    {
+        using var provider = Register(ChainName.Regtest).BuildServiceProvider();
+
+        string[] expected = ["XLM-STELLAR", "USDC-STELLAR", "EURC-STELLAR"];
+        Assert.Equal(expected, provider.GetServices<IPaymentMethodHandler>().Select(h => h.PaymentMethodId.ToString()));
+        Assert.Equal(expected, provider.GetServices<IPaymentLinkExtension>().Select(l => l.PaymentMethodId.ToString()));
+        Assert.Equal(expected, provider.GetServices<ICheckoutModelExtension>().Select(c => c.PaymentMethodId.ToString()));
+    }
+
+    // With kraken as the store's exchange, 1 BTC is 50000 EUR or 58000 USD.
+    [Theory]
+    [InlineData("EURC", "EUR", "10")]
+    [InlineData("EURC", "USD", "8.6206897")] // 10 / 1.16, rounded up
+    [InlineData("USDC", "USD", "10")]
+    [InlineData("USDC", "EUR", "11.6")]
+    public void AnInvoiceOfTenAsksForTheRightAmount(string asset, string currency, string expected)
+    {
+        var rules = new DefaultRulesCollection(Registered<DefaultRules>(Register(ChainName.Regtest))).WithPreferredExchange("kraken");
+        var pair = new CurrencyPair(asset, currency);
+        var rule = rules.GetRuleFor(pair);
+        rule.ExchangeRates.SetRate("kraken", CurrencyPair.Parse("BTC_EUR"), new BidAsk(50000m));
+        rule.ExchangeRates.SetRate("kraken", CurrencyPair.Parse("BTC_USD"), new BidAsk(58000m));
+        Assert.True(rule.Reevaluate());
+
+        var invoice = new InvoiceEntity { Currency = currency, Price = 10m };
+        invoice.AddRate(pair, rule.BidAsk!.Bid);
+        var prompt = new PaymentPrompt { ParentEntity = invoice, PaymentMethodId = new PaymentMethodId($"{asset}-STELLAR"), Currency = asset, Divisibility = 7 };
+        invoice.UpdateTotals();
+
+        Assert.Equal(RefundRulesTests.Dec(expected), prompt.Calculate().Due);
+    }
 
     [Fact]
     public void OneUsdcIsOneDollar()

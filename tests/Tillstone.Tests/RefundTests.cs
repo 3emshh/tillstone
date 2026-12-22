@@ -166,6 +166,7 @@ public class RefundControllerTests
 public class RefundFlowTests
 {
     private const string UsdcIssuer = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    private const string EurcIssuer = "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO";
     private static readonly StellarDotnetSdk.Network Testnet = StellarDotnetSdk.Network.Test();
 
     private readonly KeyPair merchant = KeyPair.Random();
@@ -174,18 +175,20 @@ public class RefundFlowTests
     private readonly FakeStore store = new();
     private readonly StellarRefundService service;
 
-    // One invoice of store "store" with two payments: 10 XLM ("1") and 5 USDC ("2").
+    // One invoice of store "store" with three payments: 10 XLM ("1"), 5 USDC ("2") and 5 EURC ("4").
     private readonly StellarRefundTarget xlmPayment = new("store", "invoice", "1");
     private readonly StellarRefundTarget usdcPayment = new("store", "invoice", "2");
+    private readonly StellarRefundTarget eurcPayment = new("store", "invoice", "4");
 
     public RefundFlowTests()
     {
         var network = StellarNetwork.Testnet;
-        horizon.AddAccount(merchant.AccountId, "100", "100");
+        horizon.AddAccount(merchant.AccountId, "100", "100", eurc: "100");
         horizon.AddAccount(customer.AccountId, "100", "0");
         var details = $$"""{"transactionHash":"ab","from":"{{customer.AccountId}}"}""";
         store.Add("1", network.Xlm, 10m, details);
         store.Add("2", network.Usdc, 5m, details);
+        store.Add("4", network.Eurc, 5m, details);
         service = new StellarRefundService(store,
             new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a))),
             network, new StellarDotnetSdk.Server(network.HorizonUrl, new HttpClient(horizon)),
@@ -317,6 +320,50 @@ public class RefundFlowTests
         Assert.Equal(("5 USDC", "5 USDC", null), (proposal.Sends, proposal.Receives, proposal.Notice));
         var operation = Assert.IsType<PaymentOperation>(Assert.Single(Transaction.FromEnvelopeXdr(proposal.Xdr).Operations));
         Assert.Equal("USDC:" + UsdcIssuer, operation.Asset.CanonicalName());
+    }
+
+    [Fact]
+    public async Task SendsEurcWhenTheCustomerHasATrustline()
+    {
+        horizon.AddAccount(customer.AccountId, "100", null, eurc: "0");
+        var proposal = await service.Build(eurcPayment, Request("5"));
+        Assert.Equal(("5 EURC", "5 EURC", null), (proposal.Sends, proposal.Receives, proposal.Notice));
+        var operation = Assert.IsType<PaymentOperation>(Assert.Single(Transaction.FromEnvelopeXdr(proposal.Xdr).Operations));
+        Assert.Equal(("EURC:" + EurcIssuer, 5m, customer.AccountId),
+            (operation.Asset.CanonicalName(), RefundRulesTests.Dec(operation.Amount), operation.Destination.AccountId));
+
+        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(eurcPayment, Sign(proposal.Xdr))).Status);
+        var refund = Assert.Single((await service.Find(eurcPayment)).Details.Refunds);
+        Assert.Equal((5m, "EURC", ""), (refund.Amount, refund.Currency, refund.Receives));
+        Assert.Equal((0m, 5m), (await Refundable(eurcPayment), await Refundable(usdcPayment)));
+    }
+
+    // A USDC trustline, or one for EURC of another issuer, cannot hold Circle's EURC.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("0", false)]
+    [InlineData(null, true)]
+    public async Task ProposesXlmWhenTheCustomerHasNoEurcTrustline(string? usdc, bool hasOtherEurc)
+    {
+        horizon.AddAccount(customer.AccountId, "100", usdc, eurc: hasOtherEurc ? "0" : null, eurcIssuer: KeyPair.Random().AccountId);
+        horizon.PathAsset = StellarNetwork.Testnet.Eurc;
+        horizon.Quotes = ["9.6972857", "9.6973119"];
+        var proposal = await service.Build(eurcPayment, Request("1"));
+
+        Assert.Equal(("1 EURC", "at least 9.5033656 XLM (about 9.6973119 XLM at the current rate)"), (proposal.Sends, proposal.Receives));
+        Assert.StartsWith("This address cannot receive 1 EURC: it has no EURC trustline", proposal.Notice);
+        var operation = Assert.IsType<PathPaymentStrictSendOperation>(Assert.Single(Transaction.FromEnvelopeXdr(proposal.Xdr).Operations));
+        Assert.Equal(("EURC:" + EurcIssuer, 1m, "native", 9.5033656m),
+            (operation.SendAsset.CanonicalName(), RefundRulesTests.Dec(operation.SendAmount), operation.DestAsset.CanonicalName(), RefundRulesTests.Dec(operation.DestMin)));
+    }
+
+    [Fact]
+    public async Task ExplainsThatEurcCannotBeConvertedToXlm()
+    {
+        horizon.AddAccount(customer.AccountId, "100", null);
+        horizon.PathAsset = StellarNetwork.Testnet.Eurc;
+        Assert.Equal("This address cannot receive EURC, and EURC cannot be converted to XLM on Stellar right now. Ask the customer for an address that accepts EURC.",
+            await Refused(() => service.Build(eurcPayment, Request("1"))));
     }
 
     [Fact]
@@ -561,33 +608,41 @@ public class FakeRefundHorizon : HttpMessageHandler
 {
     public enum Answer { Arrives, ArrivesButTimesOut, GetsLost, Refuses }
 
-    private const string Usdc = """ "asset_type":"credit_alphanum4","asset_code":"USDC","asset_issuer":"GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5" """;
     private readonly ConcurrentDictionary<string, string> accounts = new();
     private readonly ConcurrentDictionary<string, bool> transactions = new();
 
     public Answer OnSubmit { get; set; } = Answer.Arrives;
     public string RefusalCode { get; set; } = "tx_failed";
+
+    // The XLM amounts that Horizon offers for PathAsset. Without any, there is no route.
     public string[] Quotes { get; set; } = [];
+    public StellarAsset PathAsset { get; set; } = StellarNetwork.Testnet.Usdc;
     public bool Down { get; set; }
     public DateTimeOffset FirstLedger { get; set; } = DateTimeOffset.UtcNow.AddYears(-1);
     public DateTimeOffset LatestLedger { get; set; } = DateTimeOffset.UtcNow;
     public Action? BeforeSubmit { get; set; }
     public ConcurrentQueue<string> Submitted { get; } = new();
 
-    public void AddAccount(string address, string xlm, string? usdc, string usdcLimit = "922337203685.4775807", bool requiresMemo = false)
+    public void AddAccount(string address, string xlm, string? usdc, string usdcLimit = "922337203685.4775807", bool requiresMemo = false,
+        string? eurc = null, string? eurcIssuer = null)
     {
-        var trustline = usdc is null ? "" : $$"""{ "balance":"{{usdc}}","limit":"{{usdcLimit}}","buying_liabilities":"0.0000000","selling_liabilities":"0.0000000","is_authorized":true,{{Usdc}} },""";
+        var trustlines = Trustline(StellarNetwork.Testnet.Usdc, usdc, usdcLimit)
+                         + Trustline(StellarNetwork.Testnet.Eurc with { Issuer = eurcIssuer ?? StellarNetwork.Testnet.Eurc.Issuer }, eurc, "922337203685.4775807");
         accounts[address] = $$"""
             { "_links":{ {{Links("self", "transactions", "operations", "payments", "effects", "offers", "trades", "data")}} },
               "id":"{{address}}","account_id":"{{address}}","paging_token":"{{address}}","sequence":"41",
-              "subentry_count":{{(usdc is null ? 0 : 1)}},"num_sponsoring":0,"num_sponsored":0,
+              "subentry_count":{{(usdc is null ? 0 : 1) + (eurc is null ? 0 : 1)}},"num_sponsoring":0,"num_sponsored":0,
               "last_modified_ledger":1,"last_modified_time":"2026-12-22T00:00:00Z",
               "thresholds":{"low_threshold":0,"med_threshold":0,"high_threshold":0},
               "flags":{"auth_required":false,"auth_revocable":false,"auth_immutable":false,"auth_clawback_enabled":false},
               "signers":[],"data":{ {{(requiresMemo ? "\"config.memo_required\":\"MQ==\"" : "")}} },
-              "balances":[ {{trustline}} {"balance":"{{xlm}}","buying_liabilities":"0.0000000","selling_liabilities":"0.0000000","asset_type":"native"}] }
+              "balances":[ {{trustlines}} {"balance":"{{xlm}}","buying_liabilities":"0.0000000","selling_liabilities":"0.0000000","asset_type":"native"}] }
             """;
     }
+
+    private static string Trustline(StellarAsset asset, string? balance, string limit) => balance is null
+        ? ""
+        : $$"""{ "balance":"{{balance}}","limit":"{{limit}}","buying_liabilities":"0.0000000","selling_liabilities":"0.0000000","is_authorized":true,"asset_type":"credit_alphanum4","asset_code":"{{asset.Code}}","asset_issuer":"{{asset.Issuer}}" },""";
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -606,7 +661,8 @@ public class FakeRefundHorizon : HttpMessageHandler
             ["accounts", var address] => accounts.TryGetValue(address, out var account) ? Json(account) : NotFound(),
             ["transactions", var hash] => transactions.TryGetValue(hash, out var successful) ? Json(TransactionJson(hash, successful)) : NotFound(),
             ["ledgers", "7"] => Json(LedgerJson()),
-            ["paths", "strict-send"] => Json(PathsJson(request.RequestUri.Query)),
+            ["paths", "strict-send"] => Json(PathsFromAssetJson(request.RequestUri.Query)),
+            ["paths", "strict-receive"] => Json(PathsToAssetJson(request.RequestUri.Query)),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
         };
     }
@@ -655,13 +711,24 @@ public class FakeRefundHorizon : HttpMessageHandler
           "memo_type":"none","signatures":[] }
         """;
 
-    private string PathsJson(string query)
+    private string PathsFromAssetJson(string query)
     {
-        Assert.Contains("source_asset_code=USDC", query);
+        Assert.Contains("source_asset_code=" + PathAsset.Code, query);
+        Assert.Contains("source_asset_issuer=" + PathAsset.Issuer, query);
         Assert.Contains("destination_assets=native", query);
-        var records = Quotes.Select(q => $$"""{ "source_asset_type":"credit_alphanum4","source_amount":"1","destination_asset_type":"native","destination_amount":"{{q}}","path":[] }""");
-        return $$"""{ "_links":{ {{Links("self", "next", "prev")}} }, "_embedded":{ "records":[ {{string.Join(",", records)}} ] } }""";
+        return PathsJson(q => $$"""{ "source_asset_type":"credit_alphanum4","source_amount":"1","destination_asset_type":"native","destination_amount":"{{q}}","path":[] }""");
     }
+
+    private string PathsToAssetJson(string query)
+    {
+        Assert.Contains("destination_asset_code=" + PathAsset.Code, query);
+        Assert.Contains("destination_asset_issuer=" + PathAsset.Issuer, query);
+        Assert.Contains("source_assets=native", query);
+        return PathsJson(q => $$"""{ "source_asset_type":"native","source_amount":"{{q}}","destination_asset_type":"credit_alphanum4","destination_amount":"1","path":[] }""");
+    }
+
+    private string PathsJson(Func<string, string> record) =>
+        $$"""{ "_links":{ {{Links("self", "next", "prev")}} }, "_embedded":{ "records":[ {{string.Join(",", Quotes.Select(record))}} ] } }""";
 
     private static string Links(params string[] names) => string.Join(",", names.Select(n => $$""" "{{n}}":{"href":"https://horizon-testnet.stellar.org/"} """));
 

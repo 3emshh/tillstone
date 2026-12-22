@@ -4,7 +4,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Product>Tillstone</Product>
-    <Description>Stellar payment method (XLM, USDC) for BTCPay Server.</Description>
+    <Description>Stellar payment method (XLM, USDC, EURC) for BTCPay Server.</Description>
     <Version>0.0.1</Version>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>

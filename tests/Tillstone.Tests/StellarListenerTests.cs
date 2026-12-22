@@ -78,6 +78,7 @@ public sealed class ListenerDatabase : IAsyncLifetime, ILog
         invoice.MonitoringExpiration = invoice.ExpirationTime.AddDays(1);
         invoice.AddRate(new CurrencyPair("XLM", "USD"), 1m);
         invoice.AddRate(new CurrencyPair("USDC", "USD"), 1m);
+        invoice.AddRate(new CurrencyPair("EURC", "USD"), 1m);
         var creation = new InvoiceCreationContext(store, store.GetStoreBlob(), invoice, new InvoiceLogs(), handlers, null, invoices);
         await creation.BeforeFetchingRates();
         await creation.CreatePaymentPrompts();
