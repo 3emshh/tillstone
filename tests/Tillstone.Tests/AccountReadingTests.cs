@@ -47,7 +47,7 @@ public class AccountReadingTests(ListenerDatabase database)
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
         controller.HttpContext.SetStoreData(store);
-        return Assert.IsType<StellarSettingsViewModel>(Assert.IsType<ViewResult>(await controller.Settings("store")).Model);
+        return Assert.IsType<StellarSettingsViewModel>(Assert.IsType<ViewResult>(await controller.Settings()).Model);
     }
 
     [Fact]

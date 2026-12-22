@@ -26,7 +26,7 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
     IStringLocalizer localizer) : Controller
 {
     [HttpGet("")]
-    public async Task<IActionResult> Settings(string storeId)
+    public async Task<IActionResult> Settings()
     {
         var store = HttpContext.GetStoreData();
         var assets = LoadAssets(store, []);

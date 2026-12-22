@@ -143,7 +143,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         SetAddress(Network.Xlm, xlm);
         SetAddress(Network.Usdc, usdc);
 
-        var vm = ModelOf(await controller.Settings("store"));
+        var vm = ModelOf(await controller.Settings());
 
         Assert.True(vm.AddressesDiffer);
         Assert.Equal(xlm, vm.Address);
@@ -163,7 +163,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
             SetAddress(Network.Usdc, shared);
         SetAddress(Network.Eurc, eurc);
 
-        var vm = ModelOf(await controller.Settings("store"));
+        var vm = ModelOf(await controller.Settings());
 
         Assert.True(vm.AddressesDiffer);
         Assert.Equal(shared, vm.Address);
@@ -177,7 +177,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         SetAddress(Network.Xlm, address);
         SetAddress(Network.Usdc, address);
 
-        var vm = ModelOf(await controller.Settings("store"));
+        var vm = ModelOf(await controller.Settings());
 
         Assert.Equal(["XLM", "USDC"], Enabled(vm));
     }
@@ -200,7 +200,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         Assert.IsType<RedirectToActionResult>(await controller.Settings("store", form));
 
         Assert.Equal(["USDC-STELLAR", "XLM-STELLAR"], await OfferedMethods());
-        Assert.Equal(["XLM", "USDC"], Enabled(ModelOf(await controller.Settings("store"))));
+        Assert.Equal(["XLM", "USDC"], Enabled(ModelOf(await controller.Settings())));
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         if (hasUsdc)
             SetAddress(Network.Usdc, address);
 
-        var vm = ModelOf(await controller.Settings("store"));
+        var vm = ModelOf(await controller.Settings());
 
         Assert.Equal((hasXlm || hasUsdc ? address : "", false), (vm.Address, vm.AddressesDiffer));
     }
