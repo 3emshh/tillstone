@@ -95,6 +95,7 @@ With more than about 100 stores that have an open invoice at the same moment, yo
 - The screen checks that the account exists on the Stellar network in use and whether it has a trustline for USDC and for EURC. It refuses anything that looks like a secret key.
 - It only turns USDC or EURC on when the store account has a trustline for that asset from Circle. Without it Stellar refuses every payment in that asset to the account. The check is skipped when Horizon cannot be reached, and BTCPay's API does not do it.
 - If the assets were given different addresses through BTCPay's API, the screen shows that and only replaces them after a confirmation.
+- Opening and saving ask Horizon at most 10 times at once per user, followed by one every 6 seconds, like the refund page. Above that the screen still opens, but it says that the account was not checked. Saving is refused with status 429 and changes nothing, so the check for a trustline cannot be avoided that way.
 
 ## Payments without an invoice
 

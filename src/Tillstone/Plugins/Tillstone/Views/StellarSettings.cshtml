@@ -8,6 +8,10 @@
     <h2 class="my-1">@ViewData["Title"]</h2>
 </div>
 <partial name="_StatusMessage" />
+@if (Model.Error != null)
+{
+    <div class="alert alert-danger" role="alert" id="TillstoneSettingsError">@Model.Error</div>
+}
 
 <div class="row">
     <div class="col-xl-8 col-xxl-constrain">
@@ -51,6 +55,10 @@
             else if (Model.AccountCheckFailed)
             {
                 <p class="text-warning" id="TillstoneAccountCheckFailed">@StringLocalizer["Could not reach Stellar {0} to check this account. Try again later.", Network.Name]</p>
+            }
+            else if (Model.AccountCheckSkipped)
+            {
+                <p class="text-warning" id="TillstoneAccountCheckSkipped">@StringLocalizer["This account was not checked: too many requests to Stellar in a short time. Wait a minute and reload this page."]</p>
             }
             @for (var i = 0; i < Model.Assets.Count; i++)
             {

@@ -11,13 +11,13 @@ namespace Tillstone.Tests;
 // The limits on the public wallet endpoints, with BTCPay's own rate limiter and the zones the plugin sets.
 public class WalletRateLimitTests
 {
-    private readonly NicolasDorier.RateLimits.IRateLimitService rateLimits;
+    private readonly NicolasDorier.RateLimits.IRateLimitService rateLimits = CreateRateLimits();
 
-    public WalletRateLimitTests()
+    internal static NicolasDorier.RateLimits.IRateLimitService CreateRateLimits()
     {
         var services = new ServiceCollection().AddRateLimits().BuildServiceProvider();
-        rateLimits = services.GetRequiredService<NicolasDorier.RateLimits.IRateLimitService>();
         new Plugin().Execute(null!, services);
+        return services.GetRequiredService<NicolasDorier.RateLimits.IRateLimitService>();
     }
 
     // Without a payment method the endpoint answers 400 before it needs the database or Horizon.

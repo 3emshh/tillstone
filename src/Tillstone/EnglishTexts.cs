@@ -55,6 +55,7 @@ internal static class EnglishTexts
         "This account exists on Stellar {0}.",
         "This account was not found on Stellar {0}. It has to exist (be funded) before it can receive payments.",
         "Could not reach Stellar {0} to check this account. Try again later.",
+        "This account was not checked: too many requests to Stellar in a short time. Wait a minute and reload this page.",
         "Accept {0}",
         "This account can receive {0}.",
         "This account cannot receive {0} yet. Add a trustline in your wallet for asset {0}, issuer {1}.",

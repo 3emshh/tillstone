@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Claims;
 using BTCPayServer;
 using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Client;
@@ -25,6 +26,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
     private static readonly StellarNetwork Network = StellarNetwork.Testnet;
 
     private readonly FakeRefundHorizon horizon = new();
+    private readonly List<string> requests = [];
     private readonly StoreData store = new() { Id = "store" };
     private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
     private UIStellarStoreController controller = null!;
@@ -43,10 +45,20 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
             stores = new StoreRepository(database.Tester.CreateContextFactory(), new JsonSerializerSettings(), database.Tester.CreateEventAggregator(), null!);
         }
         controller = new UIStellarStoreController(stores!, handlers,
-            Network, new HorizonClient(new HttpClient(horizon), Network.HorizonUrl), NullStringLocalizer.Instance)
+            Network, new HorizonClient(new HttpClient(new ChangedAnswers(horizon, (path, _) => requests.Add(path))), Network.HorizonUrl),
+            WalletRateLimitTests.CreateRateLimits(), NullStringLocalizer.Instance)
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
             TempData = new TempDataDictionary(new DefaultHttpContext(), new NoTempData())
+        };
+        LogInAs("merchant");
+    }
+
+    // A new request of this user.
+    private void LogInAs(string user)
+    {
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user)], "test")) }
         };
         controller.HttpContext.SetStoreData(store);
     }
@@ -324,6 +336,63 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         Assert.IsType<RedirectToActionResult>(await controller.Settings("store", Form(after, xlm: true, usdc: true, eurc: false)));
 
         Assert.Equal([after, after, after], await SavedAddresses());
+    }
+
+    private async Task UseUpTheLimit()
+    {
+        for (var i = 0; i < 10; i++)
+            Assert.False(ModelOf(await controller.Settings()).AccountCheckSkipped);
+        Assert.Equal(10, requests.Count);
+    }
+
+    [Fact]
+    public async Task AboveTheLimitThePageOpensWithoutAskingHorizon()
+    {
+        var address = CreateAccount();
+        SetAddress(Network.Xlm, address);
+        await UseUpTheLimit();
+
+        var vm = ModelOf(await controller.Settings());
+
+        Assert.Equal((address, true, null, false), (vm.Address, vm.AccountCheckSkipped, vm.AccountFound, vm.AccountCheckFailed));
+        Assert.Equal(["XLM"], Enabled(vm));
+        Assert.Equal((200, 10), (controller.Response.StatusCode, requests.Count));
+        Assert.Contains("This account was not checked: too many requests to Stellar in a short time.",
+            await ViewRenderer.Render("StellarSettings", vm, NullStringLocalizer.Instance));
+
+        LogInAs("someone else");
+        Assert.True(ModelOf(await controller.Settings()).AccountFound);
+    }
+
+    // Otherwise someone could use up the limit first, and then turn on an asset without a trustline.
+    [Fact]
+    public async Task AboveTheLimitNothingIsSaved()
+    {
+        Assert.SkipUnless(ListenerDatabase.IsAvailable, "TESTS_POSTGRES is not set.");
+        var (before, after) = (CreateAccount(), KeyPair.Random().AccountId);
+        horizon.AddAccount(after, "100", null);
+        SetAddress(Network.Xlm, before);
+        await SaveStoreDirectly();
+        await UseUpTheLimit();
+
+        var vm = ModelOf(await controller.Settings("store", Form(after, xlm: false, usdc: true, eurc: true)));
+
+        Assert.Equal((429, "Too many requests to Stellar in a short time. Wait a minute and try again."), (controller.Response.StatusCode, vm.Error));
+        Assert.Equal(after, vm.Address);
+        Assert.Equal(["USDC", "EURC"], Enabled(vm));
+        Assert.Contains(vm.Error, await ViewRenderer.Render("StellarSettings", vm, NullStringLocalizer.Instance));
+        Assert.Equal(10, requests.Count);
+        Assert.Equal([before, null, null], await SavedAddresses());
+        Assert.Equal(["XLM-STELLAR"], await OfferedMethods());
+    }
+
+    // A store without an address asks Horizon nothing.
+    [Fact]
+    public async Task APageWithoutAnAddressDoesNotCountForTheLimit()
+    {
+        for (var i = 0; i < 20; i++)
+            Assert.False(ModelOf(await controller.Settings()).AccountCheckSkipped);
+        Assert.Empty(requests);
     }
 
     // {0} is a secret key, {1} is that key in lower case, {2} has a space in it, {3} is only a part, {4} is a public address.

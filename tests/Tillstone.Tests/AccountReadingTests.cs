@@ -42,7 +42,8 @@ public class AccountReadingTests(ListenerDatabase database)
         var store = new StoreData { Id = "store" };
         store.SetStoreBlob(new StoreBlob());
         store.SetPaymentMethodConfig(handlers[Network.Xlm.PaymentMethodId], new StellarPaymentMethodConfig { Address = address });
-        var controller = new UIStellarStoreController(null!, handlers, Network, new HorizonClient(CreateHttp(), Network.HorizonUrl), NullStringLocalizer.Instance)
+        var controller = new UIStellarStoreController(null!, handlers, Network, new HorizonClient(CreateHttp(), Network.HorizonUrl),
+            WalletRateLimitTests.CreateRateLimits(), NullStringLocalizer.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
