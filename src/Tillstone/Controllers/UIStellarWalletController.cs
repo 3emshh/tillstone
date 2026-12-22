@@ -31,11 +31,11 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
 {
     // The most the customer can pay as network fee, in stroops (0.02 XLM). Stellar charges only what is
     // needed at that moment; the SDK default of 100 can be refused when the network is busy.
-    private const uint MaxFee = 200_000;
+    internal const uint MaxFee = 200_000;
 
     // Limits build and submit per IP address, see Plugin.Execute for the rate.
     internal const string RateLimitZone = "tillstone-wallet";
-    private const string TooManyAttempts = "Too many attempts, so nothing was sent. Wait a minute and try again.";
+    internal const string TooManyAttempts = "Too many attempts, so nothing was sent. Wait a minute and try again.";
 
     public class BuildRequest
     {
@@ -157,13 +157,17 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         }
         if (result is { IsSuccess: true })
             return Ok(new { hash = result.Hash });
+        return BadRequest(new { error = $"Stellar refused the payment ({RefusalReason(result)})." });
+    }
+
+    internal static string RefusalReason(SubmitTransactionResponse result)
+    {
         var codes = result?.SubmitTransactionResponseExtras?.ExtrasResultCodes;
-        var reason = codes is null
+        return codes is null
             ? "unknown error"
             : string.Join(", ", new[] { codes.TransactionResultCode }
                 .Concat(codes.OperationsResultCodes ?? new())
                 .Where(c => !string.IsNullOrEmpty(c)));
-        return BadRequest(new { error = $"Stellar refused the payment ({reason})." });
     }
 
     // True when the transaction is a payment for this invoice: one payment or path payment of the invoice
@@ -215,7 +219,7 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         return (asset, prompt, memo, null);
     }
 
-    private static Asset ToSdkAsset(StellarAsset asset) =>
+    internal static Asset ToSdkAsset(StellarAsset asset) =>
         asset.Issuer.Length == 0
             ? new AssetTypeNative()
             : new AssetTypeCreditAlphaNum4(asset.Code, asset.Issuer);
@@ -226,5 +230,5 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
 
     private static decimal RoundUp(decimal value) => decimal.Ceiling(value * 10_000_000m) / 10_000_000m;
 
-    private static string Format(decimal value) => value.ToString("0.#######", CultureInfo.InvariantCulture);
+    internal static string Format(decimal value) => value.ToString("0.#######", CultureInfo.InvariantCulture);
 }

@@ -40,6 +40,8 @@ public class Plugin : BaseBTCPayServerPlugin
         RegisterAsset(services, network, network.Xlm, "XLM_X = XLM_BTC * BTC_X", "XLM_BTC = kraken(XLM_BTC)");
         RegisterAsset(services, network, network.Usdc, "USDC_USD = 1", "USDC_BTC = USD_BTC", "USDC_X = USDC_BTC * BTC_X");
         services.AddHostedService<StellarListener>();
+        services.AddSingleton<IStellarRefundStore, StellarRefundStore>();
+        services.AddSingleton<StellarRefundService>();
     }
 
     public override void Execute(Microsoft.AspNetCore.Builder.IApplicationBuilder applicationBuilder, System.IServiceProvider applicationBuilderApplicationServices)
