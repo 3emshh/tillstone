@@ -363,18 +363,19 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
     [InlineData(HttpStatusCode.InternalServerError)]
     public async Task AnAddressThatCannotBeReadDoesNotStopTheOthers(HttpStatusCode status)
     {
-        var before = horizon.CreateAccount();
         var unreadable = horizon.CreateAccount();
-        var after = horizon.CreateAccount();
-        var firstInvoice = await CreateInvoice(before);
         await CreateInvoice(unreadable);
-        var secondInvoice = await CreateInvoice(after);
-        horizon.Add(before, HorizonRecords.Payment(Ledger, before, "10.0000000", Memo(firstInvoice)));
-        horizon.Add(after, HorizonRecords.Payment(Ledger, after, "10.0000000", Memo(secondInvoice), transaction: 2));
         horizon.Intercept = uri => uri.AbsolutePath.Contains(unreadable) ? FakeHorizon.Status(status) : null;
+        await Poll();
+        var first = horizon.CreateAccount();
+        var second = horizon.CreateAccount();
+        var firstInvoice = await CreateInvoice(first);
+        var secondInvoice = await CreateInvoice(second);
+        horizon.Add(first, HorizonRecords.Payment(Ledger, first, "10.0000000", Memo(firstInvoice)));
+        horizon.Add(second, HorizonRecords.Payment(Ledger, second, "10.0000000", Memo(secondInvoice), transaction: 2));
 
-        await Poll();
-        await Poll();
+        // The unreadable address has waited longest, so this round starts with it.
+        Assert.Equal(unreadable, (await PollAndGetAddresses())[0]);
 
         Assert.Equal([HorizonRecords.Id(Ledger)], await PaymentIds(firstInvoice));
         Assert.Equal([HorizonRecords.Id(Ledger, 2)], await PaymentIds(secondInvoice));
