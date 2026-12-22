@@ -48,7 +48,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     private static readonly string Id = HorizonRecords.Id(Ledger);
 
     private readonly FakeHorizon horizon = new();
-    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
     private readonly DateTimeOffset paidAt = DateTimeOffset.UtcNow;
     private NicolasDorier.RateLimits.IRateLimitService rateLimits = null!;
     private EventAggregator events = null!;

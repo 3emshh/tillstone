@@ -6,12 +6,13 @@ using System.Threading.Tasks;
 using BTCPayServer;
 using BTCPayServer.Data;
 using BTCPayServer.Payments;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Tillstone.Payments;
 
-public class StellarPaymentMethodHandler(StellarAsset asset) : IPaymentMethodHandler
+public class StellarPaymentMethodHandler(StellarAsset asset, ILogger<StellarPaymentMethodHandler> logger) : IPaymentMethodHandler
 {
     public JsonSerializer Serializer { get; } = BlobSerializer.CreateSerializer().Serializer;
 
@@ -49,8 +50,19 @@ public class StellarPaymentMethodHandler(StellarAsset asset) : IPaymentMethodHan
         var error = StellarAddress.Validate(config.Address, NullStringLocalizer.Instance);
         if (error != null)
             validationContext.ModelState.AddModelError(nameof(config.Address), error);
+        else
+            LogNewAddress(validationContext, config.Address);
         validationContext.Config = JToken.FromObject(config, Serializer);
         return Task.CompletedTask;
+    }
+
+    // BTCPay's API saves the address itself after this, and does not tell the plugin whether that worked. So the line says asked.
+    private void LogNewAddress(PaymentMethodConfigValidationContext context, string address)
+    {
+        var before = (context.PreviousConfig as JObject)?.ToObject<StellarPaymentMethodConfig>(Serializer)?.Address;
+        if (before != address)
+            logger.LogWarning("Tillstone: user {UserId} asked through BTCPay's API to change the {Currency} address of store {StoreId} from {OldAddress} to {NewAddress}",
+                context.User.GetId(), asset.Code, context.Store?.Id, string.IsNullOrEmpty(before) ? "none" : before, address);
     }
 
     object IPaymentMethodHandler.ParsePaymentMethodConfig(JToken config) => ParseConfig(config);

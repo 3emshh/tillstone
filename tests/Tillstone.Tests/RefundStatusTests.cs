@@ -41,7 +41,7 @@ public class RefundStatusTests
             if (path.StartsWith("/transactions/"))
                 onLookUp(answer);
         }));
-        service = new StellarRefundService(store, new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a))),
+        service = new StellarRefundService(store, new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance))),
             network, new StellarDotnetSdk.Server(network.HorizonUrl, http), new HorizonClient(http, network.HorizonUrl),
             new MemoryCache(new MemoryCacheOptions()), NullStringLocalizer.Instance, NullLogger<StellarRefundService>.Instance);
     }

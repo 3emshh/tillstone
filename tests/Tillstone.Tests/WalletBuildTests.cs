@@ -3,6 +3,7 @@ using BTCPayServer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
 using NicolasDorier.RateLimits;
 using StellarDotnetSdk.Accounts;
@@ -35,7 +36,7 @@ public class WalletBuildTests(ListenerDatabase database)
         Assert.SkipUnless(ListenerDatabase.IsAvailable, "TESTS_POSTGRES is not set.");
         horizon.PathAsset = Asset(code);
         var invoices = database.Tester.GetInvoiceRepository();
-        var handlers = new PaymentMethodHandlerDictionary(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+        var handlers = new PaymentMethodHandlerDictionary(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
         var invoice = await database.CreateInvoice(invoices, handlers, store);
         var rateLimits = new ServiceCollection().AddRateLimits().BuildServiceProvider();
         new Plugin().Execute(null!, rateLimits);

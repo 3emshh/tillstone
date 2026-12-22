@@ -87,7 +87,7 @@ public class RefundRulesTests
 
 public class RefundDataTests
 {
-    private static readonly StellarPaymentMethodHandler Handler = new(StellarNetwork.Testnet.Usdc);
+    private static readonly StellarPaymentMethodHandler Handler = new(StellarNetwork.Testnet.Usdc, NullLogger<StellarPaymentMethodHandler>.Instance);
 
     private static StellarPaymentData Parse(string json) =>
         (StellarPaymentData)((IPaymentMethodHandler)Handler).ParsePaymentDetails(JToken.Parse(json));
@@ -193,7 +193,7 @@ public class RefundFlowTests
         store.Add("2", network.Usdc, 5m, details);
         store.Add("4", network.Eurc, 5m, details);
         service = new StellarRefundService(store,
-            new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a))),
+            new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance))),
             network, new StellarDotnetSdk.Server(network.HorizonUrl, new HttpClient(horizon)), new HorizonClient(new HttpClient(horizon), network.HorizonUrl),
             new MemoryCache(new MemoryCacheOptions()), new TestLocalizer(text => language.GetValueOrDefault(text)), NullLogger<StellarRefundService>.Instance);
     }

@@ -26,7 +26,7 @@ public class EurcListenerTests(ListenerDatabase database)
             await context.Database.GetDbConnection().ExecuteAsync("""DELETE FROM "Invoices"; DELETE FROM "Stores"; DELETE FROM "Settings";""");
         var events = database.Tester.CreateEventAggregator();
         var invoices = database.Tester.GetInvoiceRepository(events);
-        var handlers = new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+        var handlers = new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
         var address = horizon.CreateAccount();
         var invoice = await database.CreateInvoice(invoices, handlers, address);
         horizon.Add(address, HorizonRecords.Payment(Ledger, address, "10.0000000", StellarPaymentMethodHandler.MemoForInvoice(invoice.Id), sent));

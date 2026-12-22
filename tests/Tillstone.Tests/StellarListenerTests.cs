@@ -103,10 +103,10 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
     private static readonly StellarAsset Usdc = StellarNetwork.Mainnet.Usdc;
 
     private readonly FakeHorizon horizon = new();
-    private readonly ListLogger logger = new();
+    private readonly ListLogger<StellarListener> logger = new();
     private readonly TestClock clock = new();
     private readonly List<string> received = new();
-    private readonly PaymentMethodHandlerDictionary handlers = new([new StellarPaymentMethodHandler(Xlm), new StellarPaymentMethodHandler(Usdc)]);
+    private readonly PaymentMethodHandlerDictionary handlers = new([new StellarPaymentMethodHandler(Xlm, NullLogger<StellarPaymentMethodHandler>.Instance), new StellarPaymentMethodHandler(Usdc, NullLogger<StellarPaymentMethodHandler>.Instance)]);
     private EventAggregator events = null!;
     private InvoiceRepository invoices = null!;
     private StellarListener listener = null!;
@@ -979,22 +979,5 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
 
         public Task<T> WaitSettingsChanged<T>(CancellationToken cancellationToken = default) where T : class =>
             settings.WaitSettingsChanged<T>(cancellationToken);
-    }
-
-    private sealed class ListLogger : ILogger<StellarListener>
-    {
-        private readonly List<(LogLevel Level, string Message)> lines = new();
-
-        public IEnumerable<string> Of(LogLevel level) => lines.Where(l => l.Level == level).Select(l => l.Message);
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            lines.Add((logLevel, formatter(state, exception)));
-            TestContext.Current.TestOutputHelper?.WriteLine($"{logLevel}: {formatter(state, exception)} {exception}");
-        }
     }
 }

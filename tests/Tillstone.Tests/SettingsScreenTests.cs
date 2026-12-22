@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json;
 using StellarDotnetSdk.Accounts;
 using Tillstone.Controllers;
@@ -27,8 +29,9 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
 
     private readonly FakeRefundHorizon horizon = new();
     private readonly List<string> requests = [];
+    private readonly ListLogger<UIStellarStoreController> logger = new();
     private readonly StoreData store = new() { Id = "store" };
-    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
     private UIStellarStoreController controller = null!;
 
     // Only the tests that save need the database.
@@ -46,7 +49,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         }
         controller = new UIStellarStoreController(stores!, handlers,
             Network, new HorizonClient(new HttpClient(new ChangedAnswers(horizon, (path, _) => requests.Add(path))), Network.HorizonUrl),
-            WalletRateLimitTests.CreateRateLimits(), NullStringLocalizer.Instance)
+            WalletRateLimitTests.CreateRateLimits(), NullStringLocalizer.Instance, logger)
         {
             TempData = new TempDataDictionary(new DefaultHttpContext(), new NoTempData())
         };
@@ -393,6 +396,33 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         for (var i = 0; i < 20; i++)
             Assert.False(ModelOf(await controller.Settings()).AccountCheckSkipped);
         Assert.Empty(requests);
+    }
+
+    [Fact]
+    public async Task LogsWhoChangedWhichAddress()
+    {
+        Assert.SkipUnless(ListenerDatabase.IsAvailable, "TESTS_POSTGRES is not set.");
+        var (before, after) = (CreateAccount(), CreateAccount());
+        SetAddress(Network.Xlm, before);
+        SetAddress(Network.Usdc, after);
+        await SaveStoreDirectly();
+        string[] expected =
+        [
+            $"Tillstone: user merchant changed the XLM address of store store from {before} to {after}",
+            $"Tillstone: user merchant changed the EURC address of store store from none to {after}"
+        ];
+
+        // Refused, because the addresses differ.
+        ModelOf(await controller.Settings("store", Form(after, xlm: true, usdc: true, eurc: false)));
+        Assert.Empty(logger.Of(LogLevel.Warning));
+
+        controller.ModelState.Clear();
+        Assert.IsType<RedirectToActionResult>(await controller.Settings("store", Form(after, xlm: true, usdc: true, eurc: false, replace: true)));
+        Assert.Equal(expected, logger.Of(LogLevel.Warning));
+
+        // Only a switch.
+        Assert.IsType<RedirectToActionResult>(await controller.Settings("store", Form(after, xlm: true, usdc: false, eurc: false)));
+        Assert.Equal(expected, logger.Of(LogLevel.Warning));
     }
 
     // {0} is a secret key, {1} is that key in lower case, {2} has a space in it, {3} is only a part, {4} is a public address.

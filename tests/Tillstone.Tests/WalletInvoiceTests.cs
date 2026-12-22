@@ -23,7 +23,7 @@ public class WalletInvoiceTests(ListenerDatabase database) : IAsyncLifetime
 
     private readonly FakeRefundHorizon horizon = new();
     private readonly KeyPair customer = KeyPair.Random();
-    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
     private InvoiceRepository invoices = null!;
     private InvoiceEntity invoice = null!;
     private UIStellarWalletController controller = null!;

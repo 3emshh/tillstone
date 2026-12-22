@@ -13,6 +13,7 @@ using BTCPayServer.Services.Stores;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Tillstone.Payments;
 using Tillstone.Services;
 
@@ -23,7 +24,7 @@ namespace Tillstone.Controllers;
 [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [Authorize(Policy = Policies.CanModifyStoreSettings, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network, HorizonClient horizon,
-    NicolasDorier.RateLimits.IRateLimitService rateLimits, IStringLocalizer localizer) : Controller
+    NicolasDorier.RateLimits.IRateLimitService rateLimits, IStringLocalizer localizer, ILogger<UIStellarStoreController> logger) : Controller
 {
     [HttpGet("")]
     public async Task<IActionResult> Settings()
@@ -96,6 +97,10 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         }
         store.SetStoreBlob(blob);
         await storeRepository.UpdateStore(store);
+        // Whoever changes the address gets the money of new invoices. SavedAddress is still the one from before.
+        foreach (var asset in vm.Assets.Where(a => a.SavedAddress != vm.Address))
+            logger.LogWarning("Tillstone: user {UserId} changed the {Currency} address of store {StoreId} from {OldAddress} to {NewAddress}",
+                User.GetId(), asset.Code, store.Id, asset.SavedAddress ?? "none", vm.Address);
 
         TempData.SetStatusMessageModel(new StatusMessageModel
         {

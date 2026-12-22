@@ -25,7 +25,7 @@ public class AccountReadingTests(ListenerDatabase database)
     private static readonly StellarNetwork Network = StellarNetwork.Testnet;
 
     private readonly FakeRefundHorizon horizon = new();
-    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
     private readonly string address = KeyPair.Random().AccountId;
     private readonly string other = KeyPair.Random().AccountId;
 
@@ -43,7 +43,7 @@ public class AccountReadingTests(ListenerDatabase database)
         store.SetStoreBlob(new StoreBlob());
         store.SetPaymentMethodConfig(handlers[Network.Xlm.PaymentMethodId], new StellarPaymentMethodConfig { Address = address });
         var controller = new UIStellarStoreController(null!, handlers, Network, new HorizonClient(CreateHttp(), Network.HorizonUrl),
-            WalletRateLimitTests.CreateRateLimits(), NullStringLocalizer.Instance)
+            WalletRateLimitTests.CreateRateLimits(), NullStringLocalizer.Instance, NullLogger<UIStellarStoreController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
