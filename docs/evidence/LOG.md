@@ -137,3 +137,13 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - Horizon was asked for a route from XLM to 10 EURC. On mainnet it gave 2 routes, the cheapest for 96.3806701 XLM. On testnet it gave none, so a customer there needs EURC itself.
 - In a new store with XLM, USDC and EURC on, an invoice of 10 EUR asked for 10 EURC, 10.7006337 USDC or 96.5016232 XLM. A payment of 96.5016232 XLM with a wrong memo was linked to it by hand, and BTCPay marked it Settled: invoice 5YMhu5TUUq8Yukb8Q69H7J, transaction e56e5fa1eaf24a07354aa99bb13c4649879e877e9d8eea04329f61c9fb34e745.
 - Not tested with a real transaction: paying a EURC invoice with XLM, refunding EURC as XLM, EURC with the real Varial extension, and linking a EURC payment by hand. Tests with a fake Horizon cover these, except the extension.
+
+### 2026-12-22: Dutch and French
+
+- Tested in Chrome on a new demo with BTCPay's own Dutch and French language packs installed. The settings, the checkout, the payments on the invoice page, refunds and the pages for linking a payment were opened in both languages, at 1280 and 390 pixels wide.
+- Checkout in Dutch: 8.848271 XLM paid with the wallet button on invoice SgeXUUjDwc6HAiTDw9eBAG, transaction ffbaf29b11c6d1b6ea236f103d2ccd2c1b44fd2803c52533fd84ce4e8f24f00a. BTCPay marked it Settled.
+- Checkout in French: the customer sent 0.4713565 XLM and the store received 1 USDC on invoice BGPcJ3dp9jtxbEV8h9FJiZ, transaction 54c81c32a59900a270540f19fc36c940de25fc898157ad2da524d0e4b1210400. Of that, 0.5 USDC was refunded from the French refund page in transaction 5a41ca7d740ba1f7fb94bdc90585baecbd90387dbbff11627451f43203f6021d.
+- Errors of the build and submit endpoints came in Dutch and in French when the store used that language, and in English for a store without a language of its own.
+- A test script signed these transactions, not the Varial extension.
+- BTCPay shows the status of an invoice in English in every language, so Tillstone does that too. Messages from the wallet itself are shown as the wallet gives them.
+- Not tested in a browser: the note for mainnet, a refund that is still pending, and the messages for when Horizon cannot be reached.

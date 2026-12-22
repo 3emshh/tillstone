@@ -21,6 +21,7 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 - An XLM, USDC or EURC payment that reaches the store address but matches no invoice is written to the server log as a warning. This covers plain payments and path payments. Other assets, account merges and payments made by a contract are skipped without a log line.
 - Merchants can see the payments that are on no invoice under Wallets > Stellar > Payments without an invoice, with the reason, and link one to an invoice by hand. That also works for a payment made by a contract. The page suggests unpaid invoices that ask for exactly that amount, and shows the payment and the invoice next to each other before anything is linked. The invoice page marks the payment as "linked by hand".
 - Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on the Stellar network in use and whether it has a trustline for USDC and for EURC, and it refuses anything that looks like a secret key. If the assets were given different addresses through BTCPay's API, the screen shows that and only replaces them after a confirmation.
+- Tillstone works in English, Dutch and French and follows the language of BTCPay.
 
 ## How to run
 
