@@ -46,19 +46,19 @@ public class PluginRegistrationTests
         Assert.Equal(expected, provider.GetServices<ICheckoutModelExtension>().Select(c => c.PaymentMethodId.ToString()));
     }
 
-    // With kraken as the store's exchange, 1 BTC is 50000 EUR or 58000 USD.
+    // With kraken as the store's exchange. Its bid and ask differ, so without a fixed rate 10 EUR would not be exactly 10 EURC.
     [Theory]
     [InlineData("EURC", "EUR", "10")]
-    [InlineData("EURC", "USD", "8.6206897")] // 10 / 1.16, rounded up
+    [InlineData("EURC", "USD", "8.6208621")] // 10 / (58000 / 50001), rounded up
     [InlineData("USDC", "USD", "10")]
-    [InlineData("USDC", "EUR", "11.6")]
+    [InlineData("USDC", "EUR", "11.6002")] // 10 / (50000 / 58001)
     public void AnInvoiceOfTenAsksForTheRightAmount(string asset, string currency, string expected)
     {
         var rules = new DefaultRulesCollection(Registered<DefaultRules>(Register(ChainName.Regtest))).WithPreferredExchange("kraken");
         var pair = new CurrencyPair(asset, currency);
         var rule = rules.GetRuleFor(pair);
-        rule.ExchangeRates.SetRate("kraken", CurrencyPair.Parse("BTC_EUR"), new BidAsk(50000m));
-        rule.ExchangeRates.SetRate("kraken", CurrencyPair.Parse("BTC_USD"), new BidAsk(58000m));
+        rule.ExchangeRates.SetRate("kraken", CurrencyPair.Parse("BTC_EUR"), new BidAsk(50000m, 50001m));
+        rule.ExchangeRates.SetRate("kraken", CurrencyPair.Parse("BTC_USD"), new BidAsk(58000m, 58001m));
         Assert.True(rule.Reevaluate());
 
         var invoice = new InvoiceEntity { Currency = currency, Price = 10m };
