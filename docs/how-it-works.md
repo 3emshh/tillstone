@@ -49,7 +49,7 @@ Customers can also pay with another asset through a Stellar path payment. They s
 - Customers with the Varial browser wallet (formerly Freighter) can pay with one button and approve the payment in the wallet. Tillstone builds the transaction on the server, and the wallet signs it in the browser. Tillstone never sees a secret key.
 - It becomes a path payment from XLM when the customer cannot send enough of the USDC or EURC that the invoice asks for. What the customer's open offers hold and what the issuer froze does not count as available. Refunds use the same calculation.
 - Tillstone sends the signed transaction to Stellar only if it is one payment in the right asset, to the store's address and with this invoice's memo. The amount is not checked there: BTCPay counts a smaller payment as a partial payment.
-- When Stellar does not confirm the payment in time, the button stays off, because the payment may still arrive.
+- When it is not certain that the payment was sent, for example because Stellar did not confirm it in time, the button stays off until the customer reloads the page. The payment may still arrive.
 - The button offers a network fee of at most 0.02 XLM. Stellar charges only what is needed at that moment, with a minimum of 0.00001 XLM.
 - The two public endpoints behind the button use BTCPay's own rate limiter: 10 calls at once from one visitor and 30 from all visitors together, both followed by one every 6 seconds. All IPv6 addresses in the same /64 count as one visitor. The limit for the whole server protects the Horizon requests the listener needs. A customer who is refused can still pay with the QR code or by hand.
 - The limit per visitor needs a reverse proxy that passes on the real address, like BTCPay's own limits per IP address. Without one, a visitor can get around it with a made-up X-Forwarded-For header, and can then use up the limit for everyone.
@@ -87,7 +87,7 @@ A new address costs about three requests the first time. One of them is shared w
 
 With 400 stores the first wait is longer than the 15 minutes an invoice is open by default. A payment is then still recorded, but as paid late.
 
-With more than about 100 stores that have an open invoice at the same moment, you need your own Horizon server with a higher limit. That number is a choice based on the table: a customer would wait up to 5 minutes for the first payment to an address, and 2.5 minutes after that. Tillstone has no setting for it yet. You would have to change the address in `src/Tillstone/Services/StellarNetwork.cs` and the pace in `PauseAfter` in `src/Tillstone/Services/StellarListener.cs`. Running with an own Horizon has not been tested.
+With more than about 100 stores that have an open invoice at the same moment, you need your own Horizon server with a higher limit. That number is a choice based on the table: a customer would wait up to 5 minutes for the first payment to an address, and 2.5 minutes after that. Tillstone has no setting for it yet. You would have to change the address in `src/Tillstone/Payments/StellarNetwork.cs` and the pace in `PauseAfter` in `src/Tillstone/Services/StellarListener.cs`. Running with an own Horizon has not been tested.
 
 ## Settings screen
 
@@ -121,6 +121,7 @@ Two stores can use the same address:
 - BTCPay's own "Issue Refund" button does not send a Stellar refund, and the invoice stays settled after a refund.
 - A refund is saved with its payment before it is sent to Stellar. If the answer gets lost, the refund stays pending and its amount cannot be refunded again until Stellar shows what happened.
 - A refund cannot go back to a contract, so the refund page asks for another address of the customer.
+- A payment can come from a shared account, for example of an exchange. The sender then has an address that starts with M. The refund page leaves the address empty and tells the merchant to ask the customer for the right address and memo. This does not work for payments that were recorded before Tillstone kept that address: there the page still fills in the address of the shared account.
 
 ## Rate rules
 
@@ -150,7 +151,7 @@ They need a rate for BTC in your own rules. This was tested on 22 December 2026 
 
 The build and the tests need the .NET 10 SDK and the BTCPay Server submodule. The commands are in the [README](../README.md#development). To load the plugin into a local BTCPay checkout for debugging, follow the plugin guide in `submodules/btcpayserver/docs/developers/plugins/`.
 
-The listener tests, and the tests that link a payment, save settings or submit a payment, use a real Postgres and are skipped when `TESTS_POSTGRES` is not set. To run them too, start a temporary server and run the tests in the same shell:
+The listener tests, and the tests that link a payment, save settings, or build or submit a payment for the wallet button, use a real Postgres and are skipped when `TESTS_POSTGRES` is not set. To run them too, start a temporary server and run the tests in the same shell:
 
 ```sh
 docker run --rm -d --name tillstone-tests -p 127.0.0.1:55432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18.1
