@@ -41,7 +41,7 @@
         </div>
         <div v-if="walletAvailable && !model.isUnsetTopUp" class="mt-3">
             <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy || walletPaid" v-on:click="payWithWallet" v-text="walletBusy ? 'Waiting for your wallet...' : walletPaid ? 'Payment sent' : 'Pay with Varial'"></button>
-            <p v-if="model.paymentMethodId === 'USDC-STELLAR'" class="small text-center text-muted mt-2 mb-0" id="TillstoneUsdcHint" v-text="`No USDC? Varial can pay with XLM, and the store still receives exactly ${model.due} USDC.`"></p>
+            <p v-if="model.paymentMethodCurrency !== 'XLM'" class="small text-center text-muted mt-2 mb-0" id="TillstonePayWithXlmHint" v-text="`No ${model.paymentMethodCurrency}? Varial can pay with XLM if Stellar can convert it, and the store still receives exactly ${model.due} ${model.paymentMethodCurrency}.`"></p>
             <p v-if="walletMessage" class="small text-center mt-2 mb-0" :class="walletError ? 'text-danger' : 'text-muted'" v-text="walletMessage" id="TillstoneWalletMessage"></p>
         </div>
         <a v-if="model.invoiceBitcoinUrl" class="btn rounded-pill w-100" :class="walletAvailable && !model.isUnsetTopUp ? 'btn-secondary mt-2' : 'btn-primary mt-3'" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">Open in wallet</a>

@@ -78,6 +78,7 @@ public class StellarAssetTests
     {
         Assert.Equal("XLM-STELLAR", StellarNetwork.Testnet.Xlm.PaymentMethodId.ToString());
         Assert.Equal("USDC-STELLAR", StellarNetwork.Testnet.Usdc.PaymentMethodId.ToString());
+        Assert.Equal("EURC-STELLAR", StellarNetwork.Testnet.Eurc.PaymentMethodId.ToString());
     }
 
     [Theory]
@@ -89,6 +90,22 @@ public class StellarAssetTests
     {
         Assert.Equal(isXlm, StellarNetwork.Testnet.Xlm.Matches(assetType, assetCode, assetIssuer));
         Assert.Equal(isUsdc, StellarNetwork.Testnet.Usdc.Matches(assetType, assetCode, assetIssuer));
+    }
+
+    // The issuers are the ones on developers.circle.com/stablecoins/eurc-contract-addresses.
+    [Theory]
+    [InlineData("mainnet", "EURC", "GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2", true)]
+    [InlineData("testnet", "EURC", "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO", true)]
+    [InlineData("mainnet", "EURC", "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO", false)] // testnet EURC on mainnet
+    [InlineData("testnet", "EURC", "GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2", false)]
+    [InlineData("mainnet", "EURC", OtherIssuer, false)]
+    [InlineData("testnet", "EURC", OtherIssuer, false)]
+    [InlineData("mainnet", "USDC", "GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2", false)]
+    public void OnlyCirclesEurcOnTheSameNetworkIsEurc(string network, string code, string issuer, bool expected)
+    {
+        var eurc = (network == "mainnet" ? StellarNetwork.Mainnet : StellarNetwork.Testnet).Eurc;
+        Assert.Equal(expected, eurc.Matches("credit_alphanum4", code, issuer));
+        Assert.False(eurc.Matches("native", null, null));
     }
 
     [Fact]
@@ -117,6 +134,17 @@ public class PaymentLinkTests
         Assert.Equal(
             $"web+stellar:pay?destination={Destination}&amount=1&asset_code=USDC&asset_issuer=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5&memo=10493967583385401184&memo_type=MEMO_TEXT&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015",
             StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet, StellarNetwork.Testnet.Usdc, Destination, 1.0000000m, "10493967583385401184"));
+    }
+
+    [Fact]
+    public void EurcLinkNamesCirclesAssetOnEachNetwork()
+    {
+        Assert.Equal(
+            $"web+stellar:pay?destination={Destination}&amount=10&asset_code=EURC&asset_issuer=GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO&memo=10493967583385401184&memo_type=MEMO_TEXT&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015",
+            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet, StellarNetwork.Testnet.Eurc, Destination, 10m, "10493967583385401184"));
+        Assert.Equal(
+            $"web+stellar:pay?destination={Destination}&amount=10&asset_code=EURC&asset_issuer=GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2&memo=10493967583385401184&memo_type=MEMO_TEXT",
+            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Mainnet, StellarNetwork.Mainnet.Eurc, Destination, 10m, "10493967583385401184"));
     }
 
     // SEP-0007 asks for the passphrase of every network except the public one.
@@ -181,7 +209,7 @@ public class StellarNetworkTests
     public void SamePaymentMethodIdsOnBothNetworks()
     {
         Assert.Equal(StellarNetwork.Testnet.Usdc.PaymentMethodId, StellarNetwork.Mainnet.Usdc.PaymentMethodId);
-        Assert.Equal(new[] { "XLM-STELLAR", "USDC-STELLAR" }, StellarNetwork.Mainnet.Assets.Select(a => a.PaymentMethodId.ToString()));
+        Assert.Equal(new[] { "XLM-STELLAR", "USDC-STELLAR", "EURC-STELLAR" }, StellarNetwork.Mainnet.Assets.Select(a => a.PaymentMethodId.ToString()));
     }
 }
 

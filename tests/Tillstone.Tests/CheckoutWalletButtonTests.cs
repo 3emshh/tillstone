@@ -54,6 +54,9 @@ public partial class CheckoutWalletButtonTests
     [GeneratedRegex("""id="TillstonePayWithWallet" :disabled="([^"]+)" """)]
     private static partial Regex DisabledWhen();
 
+    [GeneratedRegex("""<p v-if="([^"]+)"[^>]* id="TillstonePayWithXlmHint" v-text="([^"]+)">""")]
+    private static partial Regex Hint();
+
     [GeneratedRegex("""<script>(.+)</script>""", RegexOptions.Singleline)]
     private static partial Regex Script();
 
@@ -74,6 +77,21 @@ public partial class CheckoutWalletButtonTests
     public void TheButtonIsOnlyShownForAFixedAmount(bool isUnsetTopUp, bool expected)
     {
         Assert.Equal(expected, Is(isShown, Show(isUnsetTopUp)));
+    }
+
+    [Theory]
+    [InlineData("XLM", null)]
+    [InlineData("USDC", "No USDC? Varial can pay with XLM if Stellar can convert it, and the store still receives exactly 10 USDC.")]
+    [InlineData("EURC", "No EURC? Varial can pay with XLM if Stellar can convert it, and the store still receives exactly 10 EURC.")]
+    public void TheHintAboutPayingWithXlmNamesTheAssetOfTheInvoice(string code, string? expected)
+    {
+        var match = Hint().Match(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StellarCheckout.cshtml")));
+        Assert.True(match.Success);
+        page.Execute($$"""var model = { paymentMethodId: "{{code}}-STELLAR", paymentMethodCurrency: "{{code}}", due: "10" };""");
+
+        Assert.Equal(expected != null, page.Evaluate(WebUtility.HtmlDecode(match.Groups[1].Value)).AsBoolean());
+        if (expected != null)
+            Assert.Equal(expected, page.Evaluate(WebUtility.HtmlDecode(match.Groups[2].Value)).AsString());
     }
 
     [Fact]

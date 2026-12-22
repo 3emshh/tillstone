@@ -20,10 +20,17 @@
         {
             <div class="alert alert-warning" role="note" id="TillstoneNetworkNote">This BTCPay Server runs on a test network, so Tillstone uses Stellar <strong>testnet</strong>. Test coins only.</div>
         }
-        @if (Model.OtherUsdcAddress != null)
+        @if (Model.AddressesDiffer)
         {
-            <div class="alert alert-warning" role="note" id="TillstoneOtherUsdcAddress">
-                USDC payments go to another address than XLM payments: <span class="font-monospace text-break">@Model.OtherUsdcAddress</span>. This page has one address for both, so saving it replaces both.
+            <div class="alert alert-warning" role="note" id="TillstoneOtherAddresses">
+                Your assets do not all have the same address now:
+                <ul class="mb-2">
+                    @foreach (var asset in Model.Assets.Where(a => a.SavedAddress != null))
+                    {
+                        <li>@asset.Code: <span class="font-monospace text-break">@asset.SavedAddress</span></li>
+                    }
+                </ul>
+                This page has one address for all assets, so saving it replaces them all.
             </div>
         }
         <form method="post">
@@ -45,34 +52,35 @@
             {
                 <p class="text-warning" id="TillstoneAccountCheckFailed">Could not reach Stellar @Network.Name to check this account. Try again later.</p>
             }
-            <div class="d-flex align-items-center mb-3">
-                <input asp-for="XlmEnabled" type="checkbox" class="btcpay-toggle me-3" />
-                <label asp-for="XlmEnabled" class="form-check-label"></label>
-            </div>
-            <div class="d-flex align-items-center mb-2">
-                <input asp-for="UsdcEnabled" type="checkbox" class="btcpay-toggle me-3" />
-                <label asp-for="UsdcEnabled" class="form-check-label"></label>
-            </div>
-            <span asp-validation-for="UsdcEnabled" class="text-danger"></span>
-            @if (Model.AccountFound == true && Model.HasUsdcTrustline == true)
+            @for (var i = 0; i < Model.Assets.Count; i++)
             {
-                <p class="text-success small mb-4" id="TillstoneUsdcReady">This account can receive USDC.</p>
+                var (asset, code) = (Model.Assets[i].Asset, Model.Assets[i].Code);
+                <input type="hidden" name="Assets[@i].Code" value="@code" />
+                <div class="d-flex align-items-center mb-2">
+                    <input asp-for="Assets[i].Enabled" id="TillstoneAccept@(code)" type="checkbox" class="btcpay-toggle me-3" />
+                    <label for="TillstoneAccept@(code)" class="form-check-label">Accept @code@(asset.Issuer.Length > 0 ? " (Circle)" : "")</label>
+                </div>
+                <span asp-validation-for="Assets[i].Enabled" class="text-danger"></span>
+                @if (Model.Assets[i].HasTrustline == true)
+                {
+                    <p class="text-success small mb-4" id="TillstoneReady@(code)">This account can receive @code.</p>
+                }
+                else if (Model.Assets[i].HasTrustline == false)
+                {
+                    <p class="text-warning small text-break mb-4" id="TillstoneNoTrustline@(code)">This account cannot receive @code yet. Add a trustline in your wallet for asset @code, issuer @asset.Issuer.</p>
+                }
+                else
+                {
+                    <div class="mb-3"></div>
+                }
             }
-            else if (Model.AccountFound == true && Model.HasUsdcTrustline == false)
-            {
-                <p class="text-warning small mb-4" id="TillstoneUsdcNoTrustline">This account cannot receive USDC yet. Add a trustline in your wallet for asset USDC, issuer @Network.Usdc.Issuer.</p>
-            }
-            else
-            {
-                <div class="mb-4"></div>
-            }
-            @if (Model.OtherUsdcAddress != null)
+            @if (Model.AddressesDiffer)
             {
                 <div class="d-flex align-items-center mb-2">
-                    <input asp-for="ReplaceBothAddresses" type="checkbox" class="btcpay-toggle me-3" />
-                    <label asp-for="ReplaceBothAddresses" class="form-check-label"></label>
+                    <input asp-for="ReplaceAllAddresses" type="checkbox" class="btcpay-toggle me-3" />
+                    <label asp-for="ReplaceAllAddresses" class="form-check-label"></label>
                 </div>
-                <p class="mb-4"><span asp-validation-for="ReplaceBothAddresses" class="text-danger"></span></p>
+                <p class="mb-4"><span asp-validation-for="ReplaceAllAddresses" class="text-danger"></span></p>
             }
             <button type="submit" class="btn btn-primary" id="SaveStellar">Save</button>
         </form>

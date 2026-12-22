@@ -71,12 +71,47 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
     private void SetAddress(StellarAsset asset, string address) =>
         store.SetPaymentMethodConfig(handlers[asset.PaymentMethodId], new StellarPaymentMethodConfig { Address = address });
 
-    // The addresses in the database, first XLM and then USDC.
+    // The addresses in the database: XLM, USDC, EURC.
     private async Task<string?[]> SavedAddresses()
     {
         await using var context = database.Tester.CreateContext();
         var saved = await context.Stores.SingleAsync(s => s.Id == store.Id, TestContext.Current.CancellationToken);
         return Network.Assets.Select(a => saved.GetPaymentMethodConfig<StellarPaymentMethodConfig>(a.PaymentMethodId, handlers)?.Address).ToArray();
+    }
+
+    // The form with a switch for each asset, as the page posts it.
+    private static StellarSettingsViewModel Form(string address, bool xlm, bool usdc, bool eurc, bool replace = false) => new()
+    {
+        Address = address,
+        Assets =
+        [
+            new StellarAssetSettings { Code = "XLM", Enabled = xlm },
+            new StellarAssetSettings { Code = "USDC", Enabled = usdc },
+            new StellarAssetSettings { Code = "EURC", Enabled = eurc }
+        ],
+        ReplaceAllAddresses = replace
+    };
+
+    private static IEnumerable<string> Enabled(StellarSettingsViewModel vm) => vm.Assets.Where(a => a.Enabled).Select(a => a.Code);
+
+    // The errors of the switches, by asset.
+    private IEnumerable<string> RefusedAssets() => Network.Assets
+        .Where((_, i) => controller.ModelState.TryGetValue($"Assets[{i}].Enabled", out var entry) && entry.Errors.Count > 0)
+        .Select(a => a.Code);
+
+    private async Task SaveStoreDirectly()
+    {
+        await using var context = database.Tester.CreateContext();
+        context.Stores.Update(store);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    // The payment methods BTCPay offers on a new invoice.
+    private async Task<IEnumerable<string>> OfferedMethods()
+    {
+        await using var context = database.Tester.CreateContext();
+        var saved = await context.Stores.SingleAsync(s => s.Id == store.Id, TestContext.Current.CancellationToken);
+        return saved.GetPaymentMethodConfigs(true).Keys.Select(k => k.ToString()).Order();
     }
 
     private static StellarSettingsViewModel ModelOf(IActionResult result) =>
@@ -99,7 +134,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
             a => Assert.NotNull(a.GetCustomAttribute<ValidateAntiForgeryTokenAttribute>()));
     }
 
-    // BTCPay's API can give XLM and USDC an address of their own.
+    // BTCPay's API can give each asset an address of its own.
     [Fact]
     public async Task ShowsBothAddressesWhenTheyDiffer()
     {
@@ -109,7 +144,132 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
 
         var vm = ModelOf(await controller.Settings("store"));
 
-        Assert.Equal((xlm, usdc), (vm.Address, vm.OtherUsdcAddress));
+        Assert.True(vm.AddressesDiffer);
+        Assert.Equal(xlm, vm.Address);
+        Assert.Equal([xlm, usdc, null], vm.Assets.Select(a => a.SavedAddress));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ShowsThatOnlyEurcHasAnotherAddress(bool hasXlm, bool hasUsdc)
+    {
+        var (shared, eurc) = (CreateAccount(), CreateAccount());
+        if (hasXlm)
+            SetAddress(Network.Xlm, shared);
+        if (hasUsdc)
+            SetAddress(Network.Usdc, shared);
+        SetAddress(Network.Eurc, eurc);
+
+        var vm = ModelOf(await controller.Settings("store"));
+
+        Assert.True(vm.AddressesDiffer);
+        Assert.Equal(shared, vm.Address);
+        Assert.Equal([hasXlm ? shared : null, hasUsdc ? shared : null, eurc], vm.Assets.Select(a => a.SavedAddress));
+    }
+
+    [Fact]
+    public async Task AStoreFromBeforeEurcKeepsItOff()
+    {
+        var address = CreateAccount();
+        SetAddress(Network.Xlm, address);
+        SetAddress(Network.Usdc, address);
+
+        var vm = ModelOf(await controller.Settings("store"));
+
+        Assert.Equal(["XLM", "USDC"], Enabled(vm));
+    }
+
+    // {posted}: the form has a switch for EURC. A page that was opened before the update has none.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SavingAStoreFromBeforeEurcKeepsItOff(bool posted)
+    {
+        Assert.SkipUnless(ListenerDatabase.IsAvailable, "TESTS_POSTGRES is not set.");
+        var address = CreateAccount();
+        SetAddress(Network.Xlm, address);
+        SetAddress(Network.Usdc, address);
+        await SaveStoreDirectly();
+        var form = Form(address, xlm: true, usdc: true, eurc: false);
+        if (!posted)
+            form.Assets.RemoveAt(2);
+
+        Assert.IsType<RedirectToActionResult>(await controller.Settings("store", form));
+
+        Assert.Equal(["USDC-STELLAR", "XLM-STELLAR"], await OfferedMethods());
+        Assert.Equal(["XLM", "USDC"], Enabled(ModelOf(await controller.Settings("store"))));
+    }
+
+    [Fact]
+    public async Task APageWithoutSwitchesChangesNoSwitch()
+    {
+        Assert.SkipUnless(ListenerDatabase.IsAvailable, "TESTS_POSTGRES is not set.");
+        var address = CreateAccount();
+        SetAddress(Network.Xlm, address);
+        SetAddress(Network.Usdc, address);
+        await SaveStoreDirectly();
+
+        Assert.IsType<RedirectToActionResult>(await controller.Settings("store", new StellarSettingsViewModel { Address = address }));
+
+        Assert.Equal(["USDC-STELLAR", "XLM-STELLAR"], await OfferedMethods());
+    }
+
+    [Theory]
+    [InlineData(true, true, "")]
+    [InlineData(true, false, "EURC")]
+    [InlineData(false, true, "USDC")]
+    [InlineData(false, false, "USDC,EURC")]
+    public async Task EachAssetNeedsItsOwnTrustline(bool hasUsdc, bool hasEurc, string refused)
+    {
+        Assert.SkipUnless(ListenerDatabase.IsAvailable, "TESTS_POSTGRES is not set.");
+        var address = KeyPair.Random().AccountId;
+        horizon.AddAccount(address, "100", hasUsdc ? "0" : null, eurc: hasEurc ? "0" : null);
+
+        var result = await controller.Settings("store", Form(address, xlm: true, usdc: true, eurc: true));
+
+        Assert.Equal(refused, string.Join(",", RefusedAssets()));
+        if (refused.Length == 0)
+        {
+            Assert.IsType<RedirectToActionResult>(result);
+            Assert.Equal(["EURC-STELLAR", "USDC-STELLAR", "XLM-STELLAR"], await OfferedMethods());
+            return;
+        }
+        Assert.Equal([null, hasUsdc, hasEurc], ModelOf(result).Assets.Select(a => a.HasTrustline));
+        Assert.All(await SavedAddresses(), Assert.Null);
+    }
+
+    [Fact]
+    public async Task AnAssetThatIsOffNeedsNoTrustline()
+    {
+        Assert.SkipUnless(ListenerDatabase.IsAvailable, "TESTS_POSTGRES is not set.");
+        var address = KeyPair.Random().AccountId;
+        horizon.AddAccount(address, "100", null, eurc: "0");
+
+        Assert.IsType<RedirectToActionResult>(await controller.Settings("store", Form(address, xlm: false, usdc: false, eurc: true)));
+
+        Assert.Equal(["EURC-STELLAR"], await OfferedMethods());
+    }
+
+    [Fact]
+    public async Task ATrustlineForEurcFromAnotherIssuerDoesNotCount()
+    {
+        var address = KeyPair.Random().AccountId;
+        horizon.AddAccount(address, "100", null, eurc: "0", eurcIssuer: KeyPair.Random().AccountId);
+
+        var vm = ModelOf(await controller.Settings("store", Form(address, xlm: true, usdc: false, eurc: true)));
+
+        Assert.Equal(["EURC"], RefusedAssets());
+        Assert.False(vm.Assets[2].HasTrustline);
+    }
+
+    [Fact]
+    public async Task AnAccountThatDoesNotExistCanOnlyHaveXlmOn()
+    {
+        ModelOf(await controller.Settings("store", Form(KeyPair.Random().AccountId, xlm: true, usdc: true, eurc: true)));
+
+        Assert.Equal(["USDC", "EURC"], RefusedAssets());
     }
 
     [Theory]
@@ -127,7 +287,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
 
         var vm = ModelOf(await controller.Settings("store"));
 
-        Assert.Equal((hasXlm || hasUsdc ? address : "", null), (vm.Address, vm.OtherUsdcAddress));
+        Assert.Equal((hasXlm || hasUsdc ? address : "", false), (vm.Address, vm.AddressesDiffer));
     }
 
     [Fact]
@@ -137,23 +297,19 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         var (xlm, usdc) = (CreateAccount(), CreateAccount());
         SetAddress(Network.Xlm, xlm);
         SetAddress(Network.Usdc, usdc);
-        await using (var context = database.Tester.CreateContext())
-        {
-            context.Stores.Update(store);
-            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
+        await SaveStoreDirectly();
 
-        var vm = ModelOf(await controller.Settings("store", new StellarSettingsViewModel { Address = xlm, XlmEnabled = true, UsdcEnabled = true }));
+        var vm = ModelOf(await controller.Settings("store", Form(xlm, xlm: true, usdc: true, eurc: false)));
 
-        Assert.Equal([xlm, usdc], await SavedAddresses());
-        Assert.Equal(usdc, vm.OtherUsdcAddress);
-        Assert.StartsWith("Not saved:", Assert.Single(controller.ModelState[nameof(vm.ReplaceBothAddresses)]!.Errors).ErrorMessage);
+        Assert.Equal([xlm, usdc, null], await SavedAddresses());
+        Assert.Equal(usdc, vm.Assets[1].SavedAddress);
+        Assert.StartsWith("Not saved:", Assert.Single(controller.ModelState[nameof(vm.ReplaceAllAddresses)]!.Errors).ErrorMessage);
 
         controller.ModelState.Clear();
         Assert.IsType<RedirectToActionResult>(await controller.Settings("store",
-            new StellarSettingsViewModel { Address = xlm, XlmEnabled = true, UsdcEnabled = true, ReplaceBothAddresses = true }));
+            Form(xlm, xlm: true, usdc: true, eurc: false, replace: true)));
 
-        Assert.Equal([xlm, xlm], await SavedAddresses());
+        Assert.Equal([xlm, xlm, xlm], await SavedAddresses());
     }
 
     [Fact]
@@ -164,9 +320,9 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
         SetAddress(Network.Xlm, before);
         SetAddress(Network.Usdc, before);
 
-        Assert.IsType<RedirectToActionResult>(await controller.Settings("store", new StellarSettingsViewModel { Address = after, XlmEnabled = true, UsdcEnabled = true }));
+        Assert.IsType<RedirectToActionResult>(await controller.Settings("store", Form(after, xlm: true, usdc: true, eurc: false)));
 
-        Assert.Equal([after, after], await SavedAddresses());
+        Assert.Equal([after, after, after], await SavedAddresses());
     }
 
     // {0} is a secret key, {1} is that key in lower case, {2} has a space in it, {3} is only a part, {4} is a public address.

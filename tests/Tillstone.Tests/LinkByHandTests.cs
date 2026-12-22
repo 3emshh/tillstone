@@ -37,6 +37,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     private static readonly StellarNetwork Network = StellarNetwork.Testnet;
     private static readonly StellarAsset Xlm = Network.Xlm;
     private static readonly StellarAsset Usdc = Network.Usdc;
+    private static readonly StellarAsset Eurc = Network.Eurc;
     private static readonly string Id = HorizonRecords.Id(Ledger);
 
     private readonly FakeHorizon horizon = new();
@@ -516,14 +517,14 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RequestsAtTheSameTimeNeverPutTwoAssetsOfOneOperationOnOneInvoice()
+    public async Task RequestsAtTheSameTimeNeverPutMoreThanOneAssetOfAnOperationOnOneInvoice()
     {
         for (var round = 1; round <= 5; round++)
         {
             var invoice = await CreateInvoice(price: 100m);
-            horizon.Add(address, Contract(Ledger + round, null, ("10", Xlm), ("10", Usdc)));
+            horizon.Add(address, Contract(Ledger + round, null, ("10", Xlm), ("10", Usdc), ("10", Eurc)));
             var service = CreateService();
-            var start = new Barrier(2);
+            var start = new Barrier(3);
 
             var results = await Task.WhenAll(Network.Assets.Select(asset => Task.Run(async () =>
             {
@@ -532,7 +533,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
             })));
 
             Assert.Single(results.OfType<RedirectToActionResult>());
-            Assert.StartsWith("This invoice already has a payment in another asset", ModelOf(Assert.Single(results.OfType<ViewResult>())).Error);
+            Assert.All(results.OfType<ViewResult>(), r => Assert.StartsWith("This invoice already has a payment in another asset", ModelOf(r).Error));
             Assert.Single(await PaymentsOf(invoice));
         }
     }

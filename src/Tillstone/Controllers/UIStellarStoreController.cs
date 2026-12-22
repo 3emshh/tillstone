@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using BTCPayServer;
@@ -26,14 +27,11 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
     public async Task<IActionResult> Settings(string storeId)
     {
         var store = HttpContext.GetStoreData();
-        var blob = store.GetStoreBlob();
-        var (xlm, usdc) = GetConfigs(store);
+        var assets = LoadAssets(store, []);
         var vm = new StellarSettingsViewModel
         {
-            Address = xlm?.Address ?? usdc?.Address ?? "",
-            XlmEnabled = xlm != null && !blob.IsExcluded(network.Xlm.PaymentMethodId),
-            UsdcEnabled = usdc != null && !blob.IsExcluded(network.Usdc.PaymentMethodId),
-            OtherUsdcAddress = OtherUsdcAddress(store)
+            Address = assets.Select(a => a.SavedAddress).FirstOrDefault(a => a != null) ?? "",
+            Assets = assets
         };
         await CheckAccount(vm);
         return View("StellarSettings", vm);
@@ -45,7 +43,7 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
     {
         var store = HttpContext.GetStoreData();
         vm.Address = (vm.Address ?? "").Trim();
-        vm.OtherUsdcAddress = OtherUsdcAddress(store);
+        vm.Assets = LoadAssets(store, vm.Assets);
         var error = StellarAddress.Validate(vm.Address);
         if (error != null)
         {
@@ -60,26 +58,26 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             return View("StellarSettings", vm);
         }
 
-        // Stellar refuses USDC sent to an account without a trustline, so do not offer it to customers.
+        // Stellar refuses an asset like USDC when the account has no trustline for it, so do not offer it to customers.
         // If Stellar cannot be reached, save anyway: the page then says the account was not checked.
         await CheckAccount(vm);
-        if (vm.UsdcEnabled && (vm.AccountFound == false || vm.HasUsdcTrustline == false))
+        for (var i = 0; i < vm.Assets.Count; i++)
         {
-            ModelState.AddModelError(nameof(vm.UsdcEnabled), "Not saved: this account cannot receive USDC yet. Add the USDC trustline first, or turn USDC off.");
-            return View("StellarSettings", vm);
+            var (asset, code) = (vm.Assets[i], vm.Assets[i].Code);
+            if (asset.Enabled && asset.Asset.Issuer.Length > 0 && (vm.AccountFound == false || asset.HasTrustline == false))
+                ModelState.AddModelError($"{nameof(vm.Assets)}[{i}].{nameof(asset.Enabled)}", $"Not saved: this account cannot receive {code} yet. Add the {code} trustline first, or turn {code} off.");
         }
-
-        if (vm.OtherUsdcAddress != null && !vm.ReplaceBothAddresses)
-        {
-            ModelState.AddModelError(nameof(vm.ReplaceBothAddresses), "Not saved: XLM and USDC have different addresses now. Turn this on to use one address for both.");
+        if (vm.AddressesDiffer && !vm.ReplaceAllAddresses)
+            ModelState.AddModelError(nameof(vm.ReplaceAllAddresses), "Not saved: your assets have different addresses now. Turn this on to use one address for all of them.");
+        if (!ModelState.IsValid)
             return View("StellarSettings", vm);
-        }
 
         var blob = store.GetStoreBlob();
-        foreach (var (asset, enabled) in new[] { (network.Xlm, vm.XlmEnabled), (network.Usdc, vm.UsdcEnabled) })
+        foreach (var asset in vm.Assets)
         {
-            store.SetPaymentMethodConfig(handlers[asset.PaymentMethodId], new StellarPaymentMethodConfig { Address = vm.Address });
-            blob.SetExcluded(asset.PaymentMethodId, !enabled);
+            var id = asset.Asset.PaymentMethodId;
+            store.SetPaymentMethodConfig(handlers[id], new StellarPaymentMethodConfig { Address = vm.Address });
+            blob.SetExcluded(id, !asset.Enabled);
         }
         store.SetStoreBlob(blob);
         await storeRepository.UpdateStore(store);
@@ -92,18 +90,26 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         return RedirectToAction(nameof(Settings), new { storeId });
     }
 
-    private (StellarPaymentMethodConfig Xlm, StellarPaymentMethodConfig Usdc) GetConfigs(StoreData store) =>
-        (store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(network.Xlm.PaymentMethodId, handlers),
-            store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(network.Usdc.PaymentMethodId, handlers));
-
-    // Null when USDC has no address or the same one as XLM. BTCPay's API can set them apart, this screen cannot.
-    private string OtherUsdcAddress(StoreData store)
+    // Every asset with its saved address. The switch is the posted one, or the saved one when the form did not have it,
+    // for example a page that was opened before an update added an asset.
+    private List<StellarAssetSettings> LoadAssets(StoreData store, List<StellarAssetSettings> posted)
     {
-        var (xlm, usdc) = GetConfigs(store);
-        return xlm is null || usdc is null || xlm.Address == usdc.Address ? null : usdc.Address;
+        var blob = store.GetStoreBlob();
+        return network.Assets.Select(asset =>
+        {
+            var config = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(asset.PaymentMethodId, handlers);
+            return new StellarAssetSettings
+            {
+                Code = asset.Code,
+                Asset = asset,
+                SavedAddress = config?.Address,
+                Enabled = posted.FirstOrDefault(p => p.Code == asset.Code)?.Enabled
+                          ?? (config != null && !blob.IsExcluded(asset.PaymentMethodId))
+            };
+        }).ToList();
     }
 
-    // Does the account exist on this Stellar network, and can it hold Circle USDC?
+    // Does the account exist on this Stellar network, and which assets can it hold?
     private async Task CheckAccount(StellarSettingsViewModel vm)
     {
         if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(vm.Address))
@@ -112,8 +118,8 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         {
             var account = await server.Accounts.Account(vm.Address);
             vm.AccountFound = true;
-            vm.HasUsdcTrustline = account.Balances.Any(b =>
-                b.AssetCode == network.Usdc.Code && b.AssetIssuer == network.Usdc.Issuer);
+            foreach (var asset in vm.Assets.Where(a => a.Asset.Issuer.Length > 0))
+                asset.HasTrustline = account.Balances.Any(b => asset.Asset.Matches(b.AssetType, b.AssetCode, b.AssetIssuer));
         }
         catch (StellarDotnetSdk.Requests.HttpResponseException e) when (e.StatusCode == 404)
         {

@@ -1,4 +1,8 @@
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Tillstone.Payments;
 
 namespace Tillstone.Controllers;
 
@@ -7,19 +11,32 @@ public class StellarSettingsViewModel
     [Display(Name = "Stellar address (starts with G)")]
     public string Address { get; set; } = "";
 
-    [Display(Name = "Accept XLM")]
-    public bool XlmEnabled { get; set; }
+    // One for each asset of the network, in the same order.
+    public List<StellarAssetSettings> Assets { get; set; } = new();
 
-    [Display(Name = "Accept USDC (Circle)")]
-    public bool UsdcEnabled { get; set; }
+    // BTCPay's API can give each asset its own address. The screen only edits one address for all of them.
+    public bool AddressesDiffer => Assets.Select(a => a.SavedAddress).Where(a => a != null).Distinct().Count() > 1;
 
-    // The USDC address when it is not the same as the XLM address. The screen only edits one address for both.
-    public string OtherUsdcAddress { get; set; }
-
-    [Display(Name = "Use one address for both XLM and USDC")]
-    public bool ReplaceBothAddresses { get; set; }
+    [Display(Name = "Use one address for all assets")]
+    public bool ReplaceAllAddresses { get; set; }
 
     public bool? AccountFound { get; set; }
     public bool AccountCheckFailed { get; set; }
-    public bool? HasUsdcTrustline { get; set; }
+}
+
+public class StellarAssetSettings
+{
+    public string Code { get; set; } = "";
+    public bool Enabled { get; set; }
+
+    [BindNever]
+    public StellarAsset Asset { get; set; }
+
+    // Null when the store never saved an address for this asset.
+    [BindNever]
+    public string SavedAddress { get; set; }
+
+    // Null when it is not known, and for XLM, which needs no trustline.
+    [BindNever]
+    public bool? HasTrustline { get; set; }
 }

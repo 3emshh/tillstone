@@ -27,7 +27,7 @@ if (args.Length >= 1 && args[0] is "setup" or "pay-invoice")
         else if (args.Length >= 2)
             await PayInvoice(demo, keysPath, args[1], args.Length >= 3 ? args[2].ToUpperInvariant() : "XLM");
         else
-            throw new InvalidOperationException("Give the invoice id: pay-invoice <invoice-id> [XLM|USDC]");
+            throw new InvalidOperationException("Give the invoice id: pay-invoice <invoice-id> [XLM|USDC|EURC]");
         return 0;
     }
     catch (Exception e)
@@ -187,11 +187,11 @@ if (args.Length >= 3 && args[0] == "sign")
 
 Console.WriteLine("Usage:");
 Console.WriteLine("  setup");
-Console.WriteLine("  pay-invoice <invoice-id> [XLM|USDC]");
+Console.WriteLine("  pay-invoice <invoice-id> [XLM|USDC|EURC]");
 Console.WriteLine("  new-account <name>");
 Console.WriteLine("  address <name>");
-Console.WriteLine("  trust <name> USDC");
-Console.WriteLine("  pay <from-name> <destination-G-address> <amount> <memo> [XLM|USDC]");
+Console.WriteLine("  trust <name> <USDC|EURC>");
+Console.WriteLine("  pay <from-name> <destination-G-address> <amount> <memo> [XLM|USDC|EURC]");
 Console.WriteLine("  pay-path <from-name> <destination-G-address> <dest-amount> <memo> <dest-asset> <send-asset> <send-max>");
 Console.WriteLine("  sign <name> <unsigned-transaction-xdr>");
 return 1;
@@ -233,7 +233,8 @@ static async Task SetUpDemo(DemoStore demo, string keysPath)
 }
 
 // Pays an invoice the way a wallet does: with the address, amount and memo from its payment link.
-// The customer always pays from an XLM balance; for a USDC invoice the Stellar DEX converts it on the way.
+// The customer pays from an XLM balance; for a USDC or EURC invoice the Stellar DEX converts it on the way.
+// When the DEX has no route, the customer pays with the asset itself.
 static async Task PayInvoice(DemoStore demo, string keysPath, string invoiceId, string assetCode)
 {
     var status = await demo.GetInvoiceStatus(invoiceId);
@@ -256,12 +257,24 @@ static async Task PayInvoice(DemoStore demo, string keysPath, string invoiceId, 
             .DestinationAsset(asset)
             .DestinationAmount(request.Amount)
             .Execute();
-        var best = paths.Records.MinBy(p => decimal.Parse(p.SourceAmount, CultureInfo.InvariantCulture))
-            ?? throw new InvalidOperationException($"{assetCode} cannot be bought with XLM on the testnet DEX right now.");
-        // 2% above the quote, in case the price moves before the transaction is in a ledger.
-        var sendMax = (decimal.Parse(best.SourceAmount, CultureInfo.InvariantCulture) * 1.02m).ToString("0.#######", CultureInfo.InvariantCulture);
-        operation = new PathPaymentStrictReceiveOperation(new AssetTypeNative(), sendMax, destination, asset, request.Amount, best.Path.ToArray());
-        Console.WriteLine($"Paying {request.Amount} {assetCode} with at most {sendMax} XLM...");
+        var best = paths.Records.MinBy(p => decimal.Parse(p.SourceAmount, CultureInfo.InvariantCulture));
+        if (best != null)
+        {
+            // 2% above the quote, in case the price moves before the transaction is in a ledger.
+            var sendMax = (decimal.Parse(best.SourceAmount, CultureInfo.InvariantCulture) * 1.02m).ToString("0.#######", CultureInfo.InvariantCulture);
+            operation = new PathPaymentStrictReceiveOperation(new AssetTypeNative(), sendMax, destination, asset, request.Amount, best.Path.ToArray());
+            Console.WriteLine($"Paying {request.Amount} {assetCode} with at most {sendMax} XLM...");
+        }
+        else if (await Balance(customer, (AssetTypeCreditAlphaNum)asset) >= decimal.Parse(request.Amount, CultureInfo.InvariantCulture))
+        {
+            operation = new PaymentOperation(destination, asset, request.Amount);
+            Console.WriteLine($"Paying {request.Amount} {assetCode}...");
+        }
+        else
+        {
+            throw new InvalidOperationException($"{assetCode} cannot be bought with XLM on the testnet DEX right now, and the customer has less than {request.Amount} {assetCode}. "
+                + $"Run trust customer {assetCode}, then get test {assetCode} for {customer.AccountId} from https://faucet.circle.com (choose Stellar Testnet).");
+        }
     }
 
     var hash = await Submit(customer, operation, request.Memo);
@@ -276,6 +289,13 @@ static async Task PayInvoice(DemoStore demo, string keysPath, string invoiceId, 
         }
     }
     throw new InvalidOperationException($"The payment was sent, but invoice {invoiceId} was not settled within a minute.");
+}
+
+static async Task<decimal> Balance(KeyPair owner, AssetTypeCreditAlphaNum asset)
+{
+    var account = await new Server(HorizonUrl).Accounts.Account(owner.AccountId);
+    var balance = account.Balances.FirstOrDefault(b => b.AssetCode == asset.Code && b.AssetIssuer == asset.Issuer);
+    return balance is null ? 0 : decimal.Parse(balance.BalanceString, CultureInfo.InvariantCulture);
 }
 
 static async Task<KeyPair> GetOrCreateAccount(string keysPath, string name)
@@ -321,7 +341,8 @@ static void SaveKeys(string path, Dictionary<string, string> keys)
 static Asset ParseAsset(string code) => code.ToUpperInvariant() switch
 {
     "XLM" => new AssetTypeNative(),
-    // Circle USDC on Stellar testnet.
+    // Circle's USDC and EURC on Stellar testnet.
     "USDC" => new AssetTypeCreditAlphaNum4("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"),
-    _ => throw new ArgumentException($"Unknown asset '{code}'. Use XLM or USDC.")
+    "EURC" => new AssetTypeCreditAlphaNum4("EURC", "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO"),
+    _ => throw new ArgumentException($"Unknown asset '{code}'. Use XLM, USDC or EURC.")
 };
