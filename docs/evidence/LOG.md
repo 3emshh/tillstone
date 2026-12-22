@@ -164,3 +164,14 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - After a refusal by Stellar, and after a refusal in the wallet, the button worked again at once.
 - A payment of 1.7483057 XLM was really sent, but the page did not get the answer. The button stayed off until the listener found the payment, and then the page showed it as paid: invoice CeSm6k7KKo2D4wHdDjyqYo, transaction 84e95d7e08a2cb2d22df097e910ecb37ff8cf8ee1f75029995b825ef718fe6de.
 - Not tested in a browser: switching to a payment method that is not from Tillstone and back, and a real time-out or tx_bad_seq from Horizon. Tests with a fake page and a fake Horizon cover these.
+
+### 2026-12-22: check after merging the second review
+
+- Tested in Chrome on a new demo built from commit `fece358`, in English and Dutch, at 1280 and 390 pixels wide. A test script signed the payments and the refund, not the Varial extension.
+- Checkout in Dutch: 8.5379153 XLM paid with the wallet button on invoice DNutnNVUkCdKN5GuJjYUT3, transaction e5836a0f258a18a57b57ad690af6400c214adb6c475f1712cd30a01bb35a4dab. BTCPay marked it Settled. Of that, 2.5 XLM was refunded from the Dutch refund page in transaction e238dab25f11cc9a368769ce935f8dac7a0c1ac49bd235aeddc1a0d16a362080.
+- Checkout in English: the customer sent 0.4715648 XLM and the store received 1 USDC on invoice 96LNdYbTt4bG2QVZq9ipeU, transaction 28c19c35ef9bca5c7799251213d22402ef820c9d879fc408c7215d9cdde047b7.
+- A payment of 12.7524124 XLM without a memo was linked to invoice Kh6NQweDezzaTEoCfFpYyR, and the status changed from New to Settled: transaction 81f41ef22c7074bdb8c124140a4a14607c1168b149533a3d685fb46f09b86543.
+- A payment of 17.0032165 XLM from an address that starts with M: transaction 8a3dd80efe0b55817595acba195a69c54367e1708432b4d0f9a8069bb8c4040a. Horizon gave from_muxed, and the refund page left the address empty and said why.
+- A wallet that said it was on mainnet got nothing to sign, in the checkout and on the refund page.
+- `dotnet build Tillstone.slnx` was run 6 times in a row on a clean clone with the fix, and all 6 worked. Without the fix, both tries on the same clone failed. With `-c Release` it still failed in the one try. The plugin package is made from the plugin project alone, and its 38 files are the same before and after the fix.
+- Not tested: the real Varial extension, a payment from an address that starts with M sent by an exchange, a path payment from such an address on testnet, and EURC.
