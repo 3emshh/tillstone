@@ -16,6 +16,7 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 - Customers can also pay with another asset through a Stellar path payment: they send, for example, XLM, and the store receives the exact USDC amount. Tillstone records the USDC and notes what the customer sent.
 - Customers with the Varial browser wallet (formerly Freighter) can pay with one button and approve the payment in the wallet. Tillstone builds the transaction on the server, as a path payment from XLM when the customer holds no USDC. The wallet signs it in the browser, and Tillstone sends it to Stellar only if it pays this invoice. Tillstone never sees a secret key.
 - The invoice page in BTCPay lists each Stellar payment with the sender, a link to the transaction on StellarExpert, and what the customer paid with.
+- Merchants can refund a payment in full or in part from the invoice page and sign the refund themselves with Varial. If the customer has no USDC trustline, the customer can get XLM instead. BTCPay's own "Issue Refund" button does not send a Stellar refund, and the invoice stays settled after a refund.
 - A payment that reaches the store address but matches no invoice is written to the server log as a warning.
 - Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on the Stellar network in use and whether it has a USDC trustline, and it refuses anything that looks like a secret key.
 
@@ -126,6 +127,7 @@ A few of the testnet transactions from development. The links open StellarExpert
 - [An XLM invoice paid with the Varial button](https://stellar.expert/explorer/testnet/tx/d82c9e870d21b0b79b1d7dbcc016f0286ce6bce194784f2f7cd844b851bf58dd) (8.9907927 XLM)
 - [A USDC invoice paid with the Varial button from a wallet without USDC](https://stellar.expert/explorer/testnet/tx/ac40f63f625f30e42164b49c9796f6f1309892d0ac0630f232fc5386171d0e46): the customer sent 0.4601507 XLM, the store received 1 USDC
 - [A 1 EUR invoice paid in USDC by a customer who sent XLM](https://stellar.expert/explorer/testnet/tx/a58631f7389e1881f0cc36aa6a46d4b73437dfacac410b872b46f1d8a5ec4146) (1.0693913 USDC)
+- [A refund to a customer without a USDC trustline](https://stellar.expert/explorer/testnet/tx/951ed5af327372e842b9b538f8f70cbb0363c8ef4a52f2fc16b5c250b1004a41): 1 USDC left the store's wallet, the customer received 9.0472822 XLM. A test script signed it, not the Varial extension.
 
 The full record, with what was measured and what was not, is in [docs/evidence/LOG.md](docs/evidence/LOG.md).
 
@@ -140,6 +142,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - Horizon allows 3600 requests per hour per IP address by default, so the listener stays at 2400 or less. Each round it reads every address with an open invoice, plus one older address in turn for late payments. An address with more than 200 new operations is read in pages, up to 5 per round. A round takes 5 seconds for up to three requests and gets longer after that, to about 75 seconds when 50 store addresses have an open invoice at the same time and each needs one request. If Horizon answers 429, the listener waits as long as Horizon asks, up to an hour.
 - Stellar testnet is reset now and then. The listener checks for that once an hour and then reads each address from the start, because Horizon gives an empty page instead of an error for an old cursor.
 - Each payment is stored with its Stellar operation id, so BTCPay refuses duplicates.
+- A refund is saved with its payment before it is sent to Stellar. If the answer gets lost, the refund stays pending and its amount cannot be refunded again until Stellar shows what happened.
 - If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really on the invoice.
 - The settings screen only turns USDC on when the store account has a trustline for Circle's USDC. Without it Stellar refuses every USDC payment to that account. The check is skipped when Horizon cannot be reached, and BTCPay's API does not do it.
 - The wallet button offers a network fee of at most 0.02 XLM. Stellar charges only what is needed at that moment, with a minimum of 0.00001 XLM.
@@ -150,7 +153,8 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 
 - A real payment on mainnet. Mainnet was checked against mainnet Horizon (the settings screen and the listener), but no real money has gone through it yet.
 - Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.
-- Refunds and payouts, EURC, other wallets (for example through Stellar Wallets Kit), and a page in BTCPay for payments that matched no invoice.
+- A refund signed with the real Varial extension, and a refund on mainnet. Neither has been tested.
+- Payouts, EURC, other wallets (for example through Stellar Wallets Kit), and a page in BTCPay for payments that matched no invoice.
 - Scanning the QR code with a mobile wallet has not been tested.
 - A security review.
 
