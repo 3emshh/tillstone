@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BTCPayServer;
 using BTCPayServer.Abstractions.Contracts;
+using BTCPayServer.Client.Models;
 using BTCPayServer.Data;
 using BTCPayServer.Events;
 using BTCPayServer.Services.Invoices;
@@ -371,8 +372,14 @@ public class StellarListener(
             // BTCPay answers null for a duplicate, but also when the database refused the write for
             // another reason. Only a payment that is really on the invoice may be skipped.
             var current = await invoiceRepository.GetInvoice(invoice.Id);
-            if (current != null && !IsRecorded(current, pmi, paymentData.Id))
+            if (current is null)
+                return;
+            if (!IsRecorded(current, pmi, paymentData.Id))
                 throw new InvalidOperationException($"BTCPay did not save payment {paymentData.Id} for invoice {invoice.Id}");
+            // BTCPay may have stopped after it saved the payment and before it updated the invoice. An expired
+            // invoice needs this too, because BTCPay does not look at it again by itself.
+            if (current.Status is InvoiceStatus.New or InvoiceStatus.Expired)
+                eventAggregator.Publish(new InvoiceNeedUpdateEvent(invoice.Id));
             return;
         }
 

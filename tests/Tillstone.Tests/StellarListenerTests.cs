@@ -602,6 +602,38 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
         Assert.Equal(3, (await SavedState()).Cursors.Count);
     }
 
+    // BTCPay can stop after a payment is saved and before the invoice is updated. The invoice is then
+    // only updated when something asks for it.
+    [Theory]
+    [InlineData(InvoiceStatus.New, 1)]
+    [InlineData(InvoiceStatus.Expired, 1)]
+    [InlineData(InvoiceStatus.Settled, 0)]
+    public async Task AsksToUpdateAnInvoiceThatDoesNotCountItsPaymentYet(InvoiceStatus status, int expectedEvents)
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        horizon.Add(address, HorizonRecords.Payment(Ledger, address, "10.0000000", Memo(invoice)));
+        await Poll();
+        Assert.Equal([HorizonRecords.Id(Ledger)], await PaymentIds(invoice));
+        await invoices.UpdateInvoiceStatus(invoice.Id, new InvoiceState(status, InvoiceExceptionStatus.None));
+        // The payment is saved, the cursor is not.
+        await CreateSettings().UpdateSetting(new StellarListenerState { Cursors = { [address] = HorizonRecords.Id(Ledger - 1) } }, StateKey);
+        horizon.Requests.Clear();
+        received.Clear();
+        var updates = new List<string>();
+        events.Subscribe<InvoiceNeedUpdateEvent>((_, e) => updates.Add(e.InvoiceId));
+        listener = CreateListener();
+
+        await Poll();
+        await Poll();
+
+        Assert.EndsWith($"cursor={HorizonRecords.Id(Ledger - 1)}", PaymentRequests(address).First());
+        Assert.Equal(Enumerable.Repeat(invoice.Id, expectedEvents), updates);
+        Assert.Empty(received);
+        Assert.Single(await PaymentIds(invoice));
+        Assert.Empty(logger.Of(LogLevel.Error));
+    }
+
     // Payments to the same address that belong to no invoice, in the ledger given, after transaction 1.
     private void AddOtherPayments(string address, long ledger, int count) =>
         horizon.Add(address, Enumerable.Range(2, count).Select(i => HorizonRecords.Payment(ledger, address, "1.0000000", null, transaction: i)).ToArray());
