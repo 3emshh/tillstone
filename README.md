@@ -133,9 +133,11 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 
 - Each asset is a regular BTCPay payment method (`IPaymentMethodHandler`), registered like the Tether and Monero plugins do it.
 - BTCPay tracks the memo for each invoice, not the shared store address. If two invoices tracked the same address, BTCPay would switch the payment method off for the second one.
-- The listener keeps one Horizon cursor per store address, so it continues where it left off and keeps watching addresses after their invoices expire. If it reads a payment again after an error, BTCPay refuses the duplicate.
+- The listener keeps one Horizon cursor per store address, so it continues where it left off and keeps watching addresses after their invoices expire. If it reads a payment again after an error, BTCPay refuses the duplicate, and the listener asks BTCPay to update the invoice if it is still new or already expired.
+- A new address is saved before the first request to Horizon, so it is not forgotten when Horizon is down. Its first read starts at a ledger that closed at least 5 minutes before its oldest open invoice, or at the oldest ledger Horizon still has.
+- The listener reads each Horizon record on its own. A payment record it cannot read is logged once with its transaction hash and skipped, so the payments after it are still recorded.
 - If one store address cannot be read (for example an account that is not funded yet), the listener logs a warning once and keeps handling every other address.
-- Horizon allows 3600 requests per hour per IP address by default, so the listener stays at 2400 or less. Each round it reads every address with an open invoice, plus one older address in turn for late payments. A round takes 5 seconds when it reads up to three addresses and gets longer after that, to about 75 seconds when 50 store addresses have an open invoice at the same time. If Horizon answers 429, the listener waits as long as Horizon asks, up to an hour.
+- Horizon allows 3600 requests per hour per IP address by default, so the listener stays at 2400 or less. Each round it reads every address with an open invoice, plus one older address in turn for late payments. An address with more than 200 new operations is read in pages, up to 5 per round. A round takes 5 seconds for up to three requests and gets longer after that, to about 75 seconds when 50 store addresses have an open invoice at the same time and each needs one request. If Horizon answers 429, the listener waits as long as Horizon asks, up to an hour.
 - Stellar testnet is reset now and then. The listener checks for that once an hour and then reads each address from the start, because Horizon gives an empty page instead of an error for an old cursor.
 - Each payment is stored with its Stellar operation id, so BTCPay refuses duplicates.
 - If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really on the invoice.
@@ -158,9 +160,18 @@ The build and the tests need the BTCPay Server submodule. If you cloned without 
 
 Build the plugin with `dotnet build src/Tillstone/Tillstone.csproj -c Debug`. To load it into a local BTCPay checkout for debugging, follow the plugin guide in `submodules/btcpayserver/docs/developers/plugins/`.
 
-Run the unit tests with `dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj`.
+Run the tests with `dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj`.
 
-On every push to main, GitHub Actions runs the unit tests and builds `Tillstone.btcpay` the same way the Plugin Builder does. The file can be downloaded from the run's artifacts. After that it builds the demo images, checks that the demo starts, and publishes them.
+The listener tests use a real Postgres and are skipped when `TESTS_POSTGRES` is not set. To run them too, start a temporary server:
+
+```sh
+docker run --rm -d --name tillstone-tests -p 127.0.0.1:55432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18.1
+export TESTS_POSTGRES="User ID=postgres;Include Error Detail=true;Host=127.0.0.1;Port=55432;Database=btcpayserver"
+```
+
+The tests make their own database and drop it at the end. Remove the server with `docker stop tillstone-tests`.
+
+On every push to main, GitHub Actions runs all tests and builds `Tillstone.btcpay` the same way the Plugin Builder does. The file can be downloaded from the run's artifacts. After that it builds the demo images, checks that the demo starts, and publishes them.
 
 ## License
 

@@ -310,23 +310,19 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
     }
 
     [Fact]
-    public async Task AnUnreadablePagingTokenFailsTheAddress()
+    public async Task AnUnreadablePagingTokenFailsTheAddressAndKeepsWhatWasReadBeforeIt()
     {
         var address = horizon.CreateAccount();
-        var otherAddress = horizon.CreateAccount();
         var invoice = await CreateInvoice(address);
-        var otherInvoice = await CreateInvoice(otherAddress);
-        var broken = HorizonRecords.Payment(Ledger, address, "10.0000000", Memo(invoice));
+        var broken = HorizonRecords.Payment(Ledger + 1, address, "2.0000000", Memo(invoice));
         broken["paging_token"] = "now";
-        horizon.Add(address, broken);
-        horizon.Add(otherAddress, HorizonRecords.Payment(Ledger, otherAddress, "10.0000000", Memo(otherInvoice), transaction: 2));
+        horizon.Add(address, HorizonRecords.Payment(Ledger, address, "1.0000000", Memo(invoice)), broken);
 
         await Poll();
 
-        Assert.Empty(await PaymentIds(invoice));
-        Assert.NotEqual("now", (await SavedState()).Cursors.GetValueOrDefault(address));
+        Assert.Equal([HorizonRecords.Id(Ledger)], await PaymentIds(invoice));
+        Assert.Equal(HorizonRecords.Id(Ledger), (await SavedState()).Cursors[address]);
         Assert.Contains(address, Assert.Single(logger.Of(LogLevel.Warning)));
-        Assert.Equal([HorizonRecords.Id(Ledger, 2)], await PaymentIds(otherInvoice));
     }
 
     [Fact]
@@ -472,6 +468,26 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
 
         Assert.EndsWith($"cursor={endOfFirstPage}", PaymentRequests(address).Last());
         Assert.Equal([HorizonRecords.Id(Ledger), HorizonRecords.Id(Ledger + 1)], await PaymentIds(invoice));
+    }
+
+    [Fact]
+    public async Task KeepsTheFirstPageWhenBTCPayStopsDuringTheSecond()
+    {
+        var address = horizon.CreateAccount();
+        await CreateInvoice(address);
+        AddOtherPayments(address, Ledger, HorizonClient.PageSize + 1);
+        using var stop = new CancellationTokenSource();
+        horizon.Intercept = _ =>
+        {
+            if (PaymentRequests(address).Count() == 2)
+                stop.Cancel();
+            stop.Token.ThrowIfCancellationRequested();
+            return null;
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => listener.PollOnce(stop.Token));
+
+        Assert.Equal(HorizonRecords.Id(Ledger, HorizonClient.PageSize + 1), (await SavedState()).Cursors[address]);
     }
 
     [Fact]
