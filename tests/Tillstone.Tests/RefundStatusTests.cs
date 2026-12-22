@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using BTCPayServer;
+using BTCPayServer.Services;
 using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -76,6 +77,33 @@ public class RefundStatusTests
         Assert.Equal((StellarRefundStatus.Failed, 10m), await Stored());
     }
 
+    [Fact]
+    public async Task OpeningTheRefundPageLooksUpAPendingRefund()
+    {
+        await SendWithoutAnswer();
+        Assert.Equal((StellarRefundStatus.Pending, 0m), await Stored());
+
+        var page = Assert.IsType<StellarRefundViewModel>(Assert.IsType<ViewResult>(await CreateController().Refund("store", "invoice", "1")).Model);
+
+        Assert.Equal(StellarRefundStatus.Completed, Assert.Single(page.Refunds).Refund.Status);
+        Assert.Equal((StellarRefundStatus.Completed, 0m), await Stored());
+    }
+
+    private UIStellarRefundController CreateController()
+    {
+        var services = new ServiceCollection().AddRateLimits().BuildServiceProvider();
+        new Plugin().Execute(null!, services);
+        return new UIStellarRefundController(service, new TransactionLinkProviders([], null!), services.GetRequiredService<IRateLimitService>(), NullStringLocalizer.Instance)
+        {
+            ControllerContext = CreateContext("merchant")
+        };
+    }
+
+    private static ControllerContext CreateContext(string user) => new()
+    {
+        HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user)], "test")) }
+    };
+
     // Two open pages look up the same refund. The first to finish sets the final status.
     [Fact]
     public async Task AFinalStatusIsNotOverwritten()
@@ -97,16 +125,11 @@ public class RefundStatusTests
     [Fact]
     public async Task OneUserGetsTenRefundRequestsAtOnce()
     {
-        var services = new ServiceCollection().AddRateLimits().BuildServiceProvider();
-        new Plugin().Execute(null!, services);
-        var controller = new UIStellarRefundController(service, null!, services.GetRequiredService<IRateLimitService>(), NullStringLocalizer.Instance);
+        var controller = CreateController();
 
         async Task<int> CountAllowed(string user)
         {
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user)], "test")) }
-            };
+            controller.ControllerContext = CreateContext(user);
             var allowed = 0;
             for (var i = 0; i < 20; i++)
             {

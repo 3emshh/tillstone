@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using AngleSharp.Html.Dom;
+using AngleSharp.Html.Parser;
 using BTCPayServer.Models.InvoicingModels;
 using Jint;
 using Jint.Native;
@@ -11,13 +13,13 @@ namespace Tillstone.Tests;
 public partial class CheckoutWalletButtonTests : IAsyncLifetime
 {
     private const string FakePage = """
-        var window = {}, VueQrcode = {}, component, requests = [], submitAnswer = null, offline = null;
+        var window = {}, VueQrcode = {}, component, requests = [], signed = 0, submitAnswer = null, offline = null;
         var Vue = { component: (name, options) => component = options };
         window.freighterApi = {
             isConnected: async () => ({ isConnected: true }),
             requestAccess: async () => ({ address: "GCUSTOMER" }),
             getNetworkDetails: async () => ({ network: "TESTNET", networkPassphrase: "test" }),
-            signTransaction: async xdr => ({ signedTxXdr: "signed " + xdr })
+            signTransaction: async xdr => { signed++; return { signedTxXdr: "signed " + xdr }; }
         };
         var fetch = async (url, options) => {
             const action = url.split("/").pop();
@@ -192,6 +194,40 @@ public partial class CheckoutWalletButtonTests : IAsyncLifetime
         Assert.Equal(("Pay with Varial", error), Read(checkout));
         Assert.False(IsOff(checkout));
         Assert.False(IsOff(Show()));
+    }
+
+    // The store is on the network "test". A wallet that does not say which network it uses can still sign.
+    [Theory]
+    [InlineData("({ network: 'TESTNET', networkPassphrase: 'test' })", 1, "Payment sent. This page updates as soon as Stellar confirms it.")]
+    [InlineData("({ error: { message: 'Unknown method' } })", 1, "Payment sent. This page updates as soon as Stellar confirms it.")]
+    [InlineData("({ network: 'PUBLIC', networkPassphrase: 'main' })", 0, "Your wallet is on PUBLIC. Switch it to the network of this store and try again.")]
+    public void AWalletOnAnotherNetworkGetsNothingToSign(string details, int expectedSigned, string expectedMessage)
+    {
+        page.Execute($"window.freighterApi.getNetworkDetails = async () => {details}");
+        var checkout = Show();
+
+        Pay(checkout);
+
+        Assert.Equal((expectedSigned, expectedMessage), ((int)page.Evaluate("signed").AsNumber(), Read(checkout).Message));
+        Assert.Equal(expectedSigned == 1 ? "build,submit" : "build", page.Evaluate("requests.join()").AsString());
+        Assert.Equal(expectedSigned == 1, IsOff(checkout));
+    }
+
+    // A payment with the memo or the address in the wrong place is lost or matches no invoice.
+    [Theory]
+    [InlineData("TillstoneAddress", "Address", "GSTORE", "GSTORE")]
+    [InlineData("TillstoneMemo", "Memo (required)", "1234567890", "1234567890")]
+    [InlineData("TillstoneAmount", "Amount", "10.5 XLM", "10.5")]
+    public void EveryDetailToPayByHandStandsUnderItsOwnName(string id, string expectedName, string expectedText, string expectedCopy)
+    {
+        var checkout = page.Evaluate("""show({ address: "GSTORE", stellarMemo: "1234567890", due: "10.5", paymentMethodCurrency: "XLM" })""").UnwrapIfPromise();
+        var template = Assert.IsAssignableFrom<IHtmlTemplateElement>(new HtmlParser().ParseDocument(view).GetElementById("tillstone-stellar-checkout-body"));
+        var detail = template.Content.QuerySelector("#" + id)!;
+
+        Assert.Equal((expectedName, expectedText, expectedCopy), (
+            detail.ParentElement!.PreviousElementSibling!.TextContent,
+            Evaluate(detail.GetAttribute("v-text")!, checkout).AsString(),
+            Evaluate(detail.NextElementSibling!.GetAttribute(":data-clipboard")!, checkout).AsString()));
     }
 
     [Fact]

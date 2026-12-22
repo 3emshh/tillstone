@@ -898,6 +898,26 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         Assert.Single(await PaymentsOf(invoice));
     }
 
+    // The request is cancelled when the merchant closes the page. Here that happens right after the last check.
+    [Fact]
+    public async Task ClosingThePageDoesNotStopALinkThatPassedTheChecks()
+    {
+        var invoice = await CreateInvoice();
+        horizon.Add(address, Payment(Ledger, "10", null));
+        await CreateOtherStore("XLM");
+        using var page = new CancellationTokenSource();
+
+        var (_, state, changed) = await CreateService().Link(store.Id, Xlm, Id, invoice.Id, _ =>
+        {
+            page.Cancel();
+            return Task.FromResult(true);
+        }, page.Token);
+
+        Assert.True(page.IsCancellationRequested);
+        Assert.Equal((InvoiceStatus.Settled, true), (state.Status, changed));
+        Assert.Equal((Id, 10m), Assert.Single((await PaymentsOf(invoice)).Select(p => (p.Id, p.Value))));
+    }
+
     // Refunds
 
     // One contract operation paid in two assets, so two payments have the same id.
