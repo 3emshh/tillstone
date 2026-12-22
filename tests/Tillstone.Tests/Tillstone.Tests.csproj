@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Tillstone\Tillstone.csproj" />
     <ProjectReference Include="..\..\submodules\btcpayserver\BTCPayServer.Tests\BTCPayServer.Tests.csproj" />
+    <ProjectReference Include="..\..\tools\Tillstone.TestPayer\Tillstone.TestPayer.csproj" />
   </ItemGroup>
 
   <ItemGroup>
