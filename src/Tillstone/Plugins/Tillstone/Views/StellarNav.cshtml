@@ -14,4 +14,14 @@
             <span>Stellar</span>
         </a>
     </li>
+    <li class="nav-item nav-item-sub">
+        <a layout-menu-item="TillstoneStellarPayments"
+           asp-area="@Plugin.Area"
+           asp-controller="UIStellarPayments"
+           asp-action="Payments"
+           asp-route-storeId="@storeId"
+           permission="@BTCPayServer.Client.Policies.CanViewInvoices">
+            <span>Payments without an invoice</span>
+        </a>
+    </li>
 }

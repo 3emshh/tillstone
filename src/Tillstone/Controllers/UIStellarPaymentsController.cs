@@ -1,0 +1,159 @@
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using BTCPayServer;
+using BTCPayServer.Abstractions.Constants;
+using BTCPayServer.Abstractions.Extensions;
+using BTCPayServer.Abstractions.Models;
+using BTCPayServer.Client;
+using BTCPayServer.Client.Models;
+using BTCPayServer.Services.Invoices;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Tillstone.Payments;
+using Tillstone.Services;
+
+namespace Tillstone.Controllers;
+
+// Shows the Stellar payments that are on no invoice, and lets the merchant link one to an invoice.
+[Area(Plugin.Area)]
+[Route("stores/{storeId}/tillstone/stellar/payments")]
+[Authorize(Policy = Policies.CanViewInvoices, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
+[AutoValidateAntiforgeryToken]
+public class UIStellarPaymentsController(StellarPaymentLinkService links, NicolasDorier.RateLimits.IRateLimitService rateLimits) : Controller
+{
+    private const string TooManyRequests = "Too many requests to Stellar in a short time. Wait a minute and try again.";
+
+    // Address and before come from the "Older" button: one address of this store, and where its next page starts.
+    [HttpGet("")]
+    public async Task<IActionResult> Payments(string storeId, string address, long? before, CancellationToken cancellationToken)
+    {
+        var addresses = links.GetAddresses(HttpContext.GetStoreData());
+        if (address != null)
+            addresses = addresses.Where(a => a.Address == address).ToList();
+        if (!ModelState.IsValid || before < 0 || (before != null && address is null) || (address != null && addresses.Count == 0))
+            return NotFound();
+
+        var vm = new StellarPaymentsViewModel { StoreId = storeId, IsOlder = before != null };
+        foreach (var (storeAddress, assets) in addresses)
+        {
+            StellarPaymentsPage page = null;
+            string error = null;
+            if (await IsRateLimited())
+            {
+                error = TooManyRequests;
+                Response.StatusCode = 429;
+            }
+            else
+            {
+                try
+                {
+                    page = await links.GetPayments(storeId, storeAddress, assets, before, cancellationToken);
+                }
+                catch (StellarLinkException e)
+                {
+                    error = e.Message;
+                }
+            }
+            vm.Addresses.Add(new StellarPaymentsViewModel.AddressList(storeAddress, string.Join(" and ", assets.Select(a => a.Code)), page, error));
+        }
+        return View("StellarUnlinkedPayments", vm);
+    }
+
+    [HttpGet("{paymentMethodId}/{operationId}")]
+    [Authorize(Policy = Policies.CanModifyInvoices, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
+    public async Task<IActionResult> ChooseInvoice(string storeId, string paymentMethodId, string operationId, CancellationToken cancellationToken)
+    {
+        var asset = links.FindAsset(paymentMethodId);
+        var address = links.GetAddresses(HttpContext.GetStoreData()).FirstOrDefault(a => a.Assets.Contains(asset)).Address;
+        if (address is null)
+            return NotFound();
+        var vm = new StellarLinkPaymentViewModel { StoreId = storeId, PaymentMethodId = paymentMethodId, OperationId = operationId };
+        if (await IsRateLimited())
+            return Refused(vm, TooManyRequests, 429);
+        try
+        {
+            (vm.Payment, vm.Suggestions) = await links.GetSuggestions(storeId, address, asset, operationId, cancellationToken);
+            vm.InvoiceId = vm.Payment.InvoiceId;
+        }
+        catch (StellarLinkException e)
+        {
+            return Refused(vm, e.Message);
+        }
+        return View("StellarLinkPayment", vm);
+    }
+
+    [HttpGet("{paymentMethodId}/{operationId}/link")]
+    [Authorize(Policy = Policies.CanModifyInvoices, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
+    public Task<IActionResult> ConfirmLink(string storeId, string paymentMethodId, string operationId, string invoiceId, CancellationToken cancellationToken) =>
+        CheckOrLink(storeId, paymentMethodId, operationId, invoiceId, false, cancellationToken);
+
+    // Only the ids come from the form. Everything else is read from Horizon and the database again.
+    [HttpPost("{paymentMethodId}/{operationId}/link")]
+    [Authorize(Policy = Policies.CanModifyInvoices, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
+    public Task<IActionResult> Link(string storeId, string paymentMethodId, string operationId, string invoiceId, CancellationToken cancellationToken) =>
+        CheckOrLink(storeId, paymentMethodId, operationId, invoiceId, true, cancellationToken);
+
+    private async Task<IActionResult> CheckOrLink(string storeId, string paymentMethodId, string operationId, string invoiceId, bool link, CancellationToken cancellationToken)
+    {
+        var asset = links.FindAsset(paymentMethodId);
+        if (asset is null)
+            return NotFound();
+        invoiceId = invoiceId?.Trim();
+        var vm = new StellarLinkPaymentViewModel { StoreId = storeId, PaymentMethodId = paymentMethodId, OperationId = operationId, InvoiceId = invoiceId };
+        if (await IsRateLimited())
+            return Refused(vm, TooManyRequests, 429);
+        try
+        {
+            if (!link)
+            {
+                (vm.Payment, vm.Target) = await links.Check(storeId, asset, operationId, invoiceId, cancellationToken);
+                return View("StellarLinkPayment", vm);
+            }
+            var (linked, state, changed) = await links.Link(storeId, asset, operationId, invoiceId, cancellationToken);
+            return ToInvoice(storeId, linked.Target.Invoice.Id, state.Status == InvoiceStatus.Settled ? StatusMessageModel.StatusSeverity.Success : StatusMessageModel.StatusSeverity.Warning,
+                Describe(asset, linked.Payment.Received.Payment.Amount, state, changed));
+        }
+        catch (StellarLinkException e) when (link && e.AlreadyOnInvoiceId != null && e.AlreadyOnInvoiceId == invoiceId)
+        {
+            // A double click, or the listener was first. The payment is where the merchant wanted it.
+            return ToInvoice(storeId, invoiceId, StatusMessageModel.StatusSeverity.Info, "This payment is already recorded on this invoice. It was not recorded again.");
+        }
+        catch (StellarLinkException e)
+        {
+            return Refused(vm, e.Message);
+        }
+    }
+
+    internal static string Describe(StellarAsset asset, decimal amount, InvoiceState state, bool changed)
+    {
+        var message = $"{UIStellarWalletController.Format(amount)} {asset.Code} is now linked to this invoice.";
+        if (!changed)
+            return $"{message} The status of the invoice is still {state}. If you expected another status, reload this page in a minute.";
+        message += $" BTCPay Server changed the status of the invoice to {state}.";
+        return state switch
+        {
+            { Status: InvoiceStatus.Expired, ExceptionStatus: InvoiceExceptionStatus.PaidLate } =>
+                $"{message} That is because the invoice had expired before the payment was recorded. If you accept the payment, click the status below and choose \"Mark as settled\".",
+            { ExceptionStatus: InvoiceExceptionStatus.PaidPartial } => $"{message} The payment is less than the invoice asks for.",
+            _ => message
+        };
+    }
+
+    private IActionResult ToInvoice(string storeId, string invoiceId, StatusMessageModel.StatusSeverity severity, string message)
+    {
+        TempData.SetStatusMessageModel(new StatusMessageModel { Severity = severity, Message = message });
+        return RedirectToAction("Invoice", "UIInvoice", new { area = "", storeId, invoiceId });
+    }
+
+    private ViewResult Refused(StellarLinkPaymentViewModel vm, string error, int status = 400)
+    {
+        vm.Error = error;
+        Response.StatusCode = status;
+        return View("StellarLinkPayment", vm);
+    }
+
+    // One call for each request to Horizon, at the same rate per user as the refund screen.
+    private async Task<bool> IsRateLimited() =>
+        !await rateLimits.Throttle(UIStellarWalletController.RateLimitZone, $"payments-{User.GetId()}", HttpContext.RequestAborted);
+}

@@ -5,11 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using BTCPayServer;
 using BTCPayServer.Abstractions.Contracts;
-using BTCPayServer.Client.Models;
-using BTCPayServer.Data;
-using BTCPayServer.Events;
 using BTCPayServer.Services.Invoices;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -31,9 +27,7 @@ public class StellarListenerState
 public class StellarListener(
     ISettingsRepository settingsRepository,
     InvoiceRepository invoiceRepository,
-    PaymentService paymentService,
-    PaymentMethodHandlerDictionary handlers,
-    EventAggregator eventAggregator,
+    StellarPaymentRecorder recorder,
     StellarNetwork network,
     HorizonClient horizon,
     StellarDotnetSdk.Server server,
@@ -349,57 +343,20 @@ public class StellarListener(
         var invoice = await invoiceRepository.GetInvoiceFromAddress(pmi, memo);
         if (invoice is null)
         {
-            LogUnmatched(asset, address, incoming, $"memo {ForLog(memo)} matches no invoice");
+            LogUnmatched(asset, address, incoming, $"memo {Printable(memo)} matches no invoice");
             return;
         }
         var prompt = invoice.GetPaymentPrompt(pmi);
         if (prompt is null || prompt.Destination != address)
         {
-            LogUnmatched(asset, address, incoming, $"memo {ForLog(memo)} belongs to invoice {invoice.Id}, which expects another address or asset");
+            LogUnmatched(asset, address, incoming, $"memo {Printable(memo)} belongs to invoice {invoice.Id}, which expects another address or asset");
             return;
         }
 
-        var handler = handlers[pmi];
-        var details = new StellarPaymentData
-        {
-            TransactionHash = incoming.TransactionHash,
-            From = incoming.From,
-            PaidWith = incoming.PaidWith ?? ""
-        };
-        var paymentData = new PaymentData
-        {
-            Id = incoming.Id,
-            Status = PaymentStatus.Settled,
-            Amount = incoming.Amount,
-            Created = incoming.CreatedAt,
-            Currency = asset.Code,
-            InvoiceDataId = invoice.Id
-        }.Set(invoice, handler, details);
-
-        var entity = await paymentService.AddPayment(paymentData, [incoming.TransactionHash]);
-        if (entity is null)
-        {
-            // BTCPay answers null for a duplicate, but also when the database refused the write for
-            // another reason. Only a payment that is really on the invoice may be skipped.
-            var current = await invoiceRepository.GetInvoice(invoice.Id);
-            if (current is null)
-                return;
-            if (!IsRecorded(current, pmi, paymentData.Id))
-                throw new InvalidOperationException($"BTCPay did not save payment {paymentData.Id} for invoice {invoice.Id}");
-            // BTCPay may have stopped after it saved the payment and before it updated the invoice. An expired
-            // invoice needs this too, because BTCPay does not look at it again by itself.
-            if (current.Status is InvoiceStatus.New or InvoiceStatus.Expired)
-                eventAggregator.Publish(new InvoiceNeedUpdateEvent(invoice.Id));
-            return;
-        }
-
-        if (incoming.PaidWith is null)
-            logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} in transaction {TransactionHash}",
-                invoice.Id, incoming.Amount, asset.Code, incoming.TransactionHash);
-        else
-            logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} (customer paid {PaidWith}) in transaction {TransactionHash}",
-                invoice.Id, incoming.Amount, asset.Code, incoming.PaidWith, incoming.TransactionHash);
-        eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = entity });
+        // A payment the merchant linked to another invoice by hand stays there.
+        if (await recorder.Record(asset, invoice, incoming, linkedByHand: false) == StellarRecordResult.OnAnotherInvoice)
+            logger.LogInformation("Tillstone: the payment in transaction {TransactionHash} is already recorded on another invoice than its memo says",
+                incoming.TransactionHash);
     }
 
     // The memo to match on, or the reason why this payment cannot be matched to an invoice.
@@ -413,12 +370,9 @@ public class StellarListener(
         return memo.Length == 0 ? (null, "no memo") : (memo, null);
     }
 
-    // Anyone can send a memo, so characters that could make it look like another log line are replaced.
-    private static string ForLog(string memo) => string.Concat(memo.Select(c =>
+    // Anyone can send a memo, so characters that could make it look like another log line, or like other text on a page, are replaced.
+    internal static string Printable(string memo) => string.Concat(memo.Select(c =>
         char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? '?' : c));
-
-    internal static bool IsRecorded(InvoiceEntity invoice, BTCPayServer.Payments.PaymentMethodId paymentMethodId, string paymentId) =>
-        invoice.GetPayments(false).Any(p => p.Id == paymentId && p.PaymentMethodId == paymentMethodId);
 
     internal static string AssetLabel(string assetType, string assetCode) =>
         assetType == "native" ? "XLM" : assetCode;

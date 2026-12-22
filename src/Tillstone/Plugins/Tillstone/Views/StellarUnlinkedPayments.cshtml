@@ -1,0 +1,106 @@
+@using BTCPayServer.Client
+@using BTCPayServer.Services
+@using Tillstone.Controllers
+@using Tillstone.Payments
+@using Tillstone.Services
+@model StellarPaymentsViewModel
+@inject StellarNetwork Network
+@inject TransactionLinkProviders TransactionLinkProviders
+@{
+    ViewData.SetLayoutModel(new LayoutModel("TillstoneStellarPayments", "Stellar payments without an invoice"));
+}
+
+<div class="sticky-header">
+    <h2 class="my-1">@ViewData["Title"]</h2>
+</div>
+<partial name="_StatusMessage" />
+
+@if (Network != StellarNetwork.Mainnet)
+{
+    <p><span class="badge text-bg-warning">Stellar testnet: test coins only</span></p>
+}
+<p>These payments reached your Stellar address, but they are on no invoice. You can link a payment to the invoice it was meant for. Tillstone reads them from Stellar each time you open this page, @HorizonClient.PageSize operations at a time.</p>
+
+@if (Model.Addresses.Count == 0)
+{
+    <p class="text-muted" id="TillstoneNoAddress">This store has no Stellar address yet.</p>
+}
+@foreach (var list in Model.Addresses)
+{
+    <section class="mb-5 tillstone-address">
+        <h5 class="mb-1">@list.Assets</h5>
+        <div class="mb-3"><vc:truncate-center text="@list.Address" classes="truncate-center-id" /></div>
+        @if (list.Error != null)
+        {
+            <div class="alert alert-danger" role="alert">@list.Error</div>
+            continue;
+        }
+        @if (list.Page.Unreadable.Count > 0)
+        {
+            <div class="alert alert-warning" role="note">
+                Tillstone cannot read @list.Page.Unreadable.Count of these operations. Check them by hand:
+                @foreach (var hash in list.Page.Unreadable)
+                {
+                    <div class="font-monospace text-break">@hash</div>
+                }
+            </div>
+        }
+        @if (list.Page.Payments.Count == 0)
+        {
+            <p class="text-muted">
+                @if (list.Page.Read == 0)
+                {
+                    <span>There are no @(Model.IsOlder ? "older " : "")operations on this address.</span>
+                }
+                else
+                {
+                    <span>There are no payments without an invoice in the @(Model.IsOlder ? "next" : "latest") @list.Page.Read operations on this address.</span>
+                }
+            </p>
+        }
+        else
+        {
+            <ul class="list-unstyled border-top mb-3">
+                @foreach (var payment in list.Page.Payments)
+                {
+                    var incoming = payment.Received.Payment;
+                    var pmi = payment.Received.Asset.PaymentMethodId;
+                    var memo = string.IsNullOrEmpty(incoming.Memo) ? "none" : StellarListener.Printable(incoming.Memo);
+                    <li class="row gx-3 gy-2 py-3 border-bottom mx-0 tillstone-payment">
+                        <div class="col-12 col-lg-3 ps-0">
+                            <div class="fw-semibold" data-sensitive>@UIStellarWalletController.Format(incoming.Amount) @payment.Received.Asset.Code</div>
+                            <div class="text-muted">@incoming.CreatedAt.ToBrowserDate()</div>
+                        </div>
+                        <div class="col-12 col-lg-4 ps-0">
+                            <div class="d-flex align-items-center gap-2"><span class="text-muted flex-shrink-0">From</span><vc:truncate-center text="@incoming.From" classes="truncate-center-id" /></div>
+                            <div class="d-flex align-items-center gap-2"><span class="text-muted flex-shrink-0">Memo</span><span class="text-break">@memo</span></div>
+                            <div class="d-flex align-items-center gap-2"><span class="text-muted flex-shrink-0">Transaction</span><vc:truncate-center text="@incoming.TransactionHash" link="@TransactionLinkProviders.GetTransactionLink(pmi, incoming.TransactionHash)" classes="truncate-center-id" /></div>
+                        </div>
+                        <div class="col-12 col-lg-4 ps-0 text-break">@payment.Reason</div>
+                        <div class="col-12 col-lg-1 px-0 text-lg-end">
+                            @if (payment.CanLink)
+                            {
+                                <a class="btn btn-secondary btn-sm" asp-action="ChooseInvoice" asp-route-storeId="@Model.StoreId" asp-route-paymentMethodId="@pmi" asp-route-operationId="@incoming.Id"
+                                   aria-label="Link the payment of @UIStellarWalletController.Format(incoming.Amount) @payment.Received.Asset.Code to an invoice" permission="@Policies.CanModifyInvoices">Link</a>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+        <div class="d-flex flex-wrap align-items-center gap-3">
+            @if (Model.IsOlder)
+            {
+                <a asp-action="Payments" asp-route-storeId="@Model.StoreId">Back to the latest</a>
+            }
+            @if (list.Page.Older != null)
+            {
+                <a class="btn btn-secondary" asp-action="Payments" asp-route-storeId="@Model.StoreId" asp-route-address="@list.Address" asp-route-before="@list.Page.Older">Older</a>
+            }
+            @if (list.Page.Since != null)
+            {
+                <span class="text-muted">This page goes back to @list.Page.Since.Value.ToBrowserDate()</span>
+            }
+        </div>
+    </section>
+}

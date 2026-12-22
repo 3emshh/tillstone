@@ -32,6 +32,9 @@ internal sealed class FakeHorizon : HttpMessageHandler
     // Return a response to answer a request in another way, or null for the normal answer.
     public Func<Uri, HttpResponseMessage?> Intercept { get; set; } = _ => null;
 
+    // Set to let every request wait until the caller gives up.
+    public bool NeverAnswers { get; set; }
+
     public long LedgerAt(DateTimeOffset time) => LatestLedger - (long)((DateTimeOffset.UtcNow - time).TotalSeconds / SecondsPerLedger);
 
     public string CreateAccount()
@@ -43,20 +46,33 @@ internal sealed class FakeHorizon : HttpMessageHandler
 
     public void Add(string address, params JsonObject[] records) => accounts[address].AddRange(records);
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var uri = request.RequestUri!;
-        Requests.Add(uri.PathAndQuery);
-        return Task.FromResult(Intercept(uri) ?? Answer(uri));
+        lock (Requests)
+            Requests.Add(uri.PathAndQuery);
+        if (NeverAnswers)
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        return Intercept(uri) ?? Answer(uri);
     }
 
     private HttpResponseMessage Answer(Uri uri) => uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
     {
         ["accounts", var address, "payments"] when accounts.TryGetValue(address, out var records) => Payments(records, uri),
+        ["operations", var id] => Operation(id, uri),
         ["ledgers", var ledger] => Ledger(long.Parse(ledger, CultureInfo.InvariantCulture)),
         [] => Root(),
         _ => Status(HttpStatusCode.NotFound)
     };
+
+    // Like Horizon, this also finds an operation when the id has zeros in front.
+    private HttpResponseMessage Operation(string id, Uri uri)
+    {
+        var record = accounts.Values.SelectMany(records => records).FirstOrDefault(r => (string)r["id"]! == id.TrimStart('0'));
+        return record is null ? Status(HttpStatusCode.NotFound)
+            : uri.Query != "?join=transactions" ? Status(HttpStatusCode.BadRequest)
+            : Json(record.DeepClone());
+    }
 
     private HttpResponseMessage Ledger(long ledger)
     {
@@ -158,9 +174,9 @@ internal static class HorizonRecords
     }
 
     // A contract call that mints or burns an asset. Horizon leaves out "from" for a mint and "to" for a burn.
-    public static JsonObject ContractCall(long ledger, string balanceChange, string address)
+    public static JsonObject ContractCall(long ledger, string balanceChange, string address, string? memo = null)
     {
-        var record = Operation("invoke_host_function", ledger, null, 1);
+        var record = Operation("invoke_host_function", ledger, memo, 1);
         record["function"] = "HostFunctionTypeHostFunctionTypeInvokeContract";
         record["parameters"] = new JsonArray();
         record["address"] = "";
@@ -168,6 +184,21 @@ internal static class HorizonRecords
         var change = new JsonObject { ["type"] = balanceChange, [balanceChange == "mint" ? "to" : "from"] = address, ["amount"] = "10.0000000" };
         SetAsset(change, "", StellarNetwork.Mainnet.Usdc);
         record["asset_balance_changes"] = new JsonArray(change);
+        return record;
+    }
+
+    public const string Contract = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+
+    // A contract call that sends assets to this address, for example from a contract wallet.
+    public static JsonObject ContractTransfers(long ledger, string to, string? memo, params (string Amount, StellarAsset Asset)[] transfers)
+    {
+        var record = ContractCall(ledger, "transfer", to, memo);
+        record["asset_balance_changes"] = new JsonArray(transfers.Select(t =>
+        {
+            var change = new JsonObject { ["type"] = "transfer", ["from"] = Contract, ["to"] = to, ["amount"] = t.Amount };
+            SetAsset(change, "", t.Asset);
+            return (JsonNode)change;
+        }).ToArray());
         return record;
     }
 

@@ -39,7 +39,9 @@ public class Plugin : BaseBTCPayServerPlugin
         services.AddUIExtension("store-invoices-payments", $"{ViewsDirectory}/StellarPayments.cshtml");
         RegisterAsset(services, network, network.Xlm, "XLM_X = XLM_BTC * BTC_X", "XLM_BTC = kraken(XLM_BTC)");
         RegisterAsset(services, network, network.Usdc, "USDC_USD = 1", "USDC_BTC = USD_BTC", "USDC_X = USDC_BTC * BTC_X");
+        services.AddSingleton<StellarPaymentRecorder>();
         services.AddHostedService<StellarListener>();
+        services.AddSingleton<StellarPaymentLinkService>();
         services.AddSingleton<IStellarRefundStore, StellarRefundStore>();
         services.AddSingleton<StellarRefundService>();
     }

@@ -64,7 +64,7 @@ public sealed class ListenerDatabase : IAsyncLifetime, ILog
 
     // Follows the steps of BTCPay's invoice controller, with fixed rates. The store gets this address for every asset.
     internal async Task<InvoiceEntity> CreateInvoice(InvoiceRepository invoices, PaymentMethodHandlerDictionary handlers,
-        string address, DateTimeOffset? invoiceTime = null, StoreData? store = null)
+        string address, DateTimeOffset? invoiceTime = null, StoreData? store = null, decimal price = 10m)
     {
         store ??= await CreateStore();
         foreach (var handler in handlers)
@@ -72,7 +72,7 @@ public sealed class ListenerDatabase : IAsyncLifetime, ILog
 
         var invoice = invoices.CreateNewInvoice(store.Id);
         invoice.Currency = "USD";
-        invoice.Price = 10m;
+        invoice.Price = price;
         invoice.InvoiceTime = invoiceTime?.TruncateMilliSeconds() ?? invoice.InvoiceTime;
         invoice.ExpirationTime = invoice.InvoiceTime.AddMinutes(15);
         invoice.MonitoringExpiration = invoice.ExpirationTime.AddDays(1);
@@ -788,7 +788,8 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
         network ??= StellarNetwork.Mainnet;
         var http = new HttpClient(horizon);
         return new StellarListener(settings ?? CreateSettings(), invoices,
-            new PaymentService(events, database.Tester.CreateContextFactory(), handlers, invoices), handlers, events, network,
+            new StellarPaymentRecorder(invoices, new PaymentService(events, database.Tester.CreateContextFactory(), handlers, invoices),
+                handlers, events, NullLogger<StellarPaymentRecorder>.Instance), network,
             new HorizonClient(http, network.HorizonUrl), new StellarDotnetSdk.Server(network.HorizonUrl, http), logger);
     }
 

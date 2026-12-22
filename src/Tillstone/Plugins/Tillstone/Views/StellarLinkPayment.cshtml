@@ -1,0 +1,166 @@
+@using BTCPayServer
+@using BTCPayServer.Components.Breadcrumb
+@using BTCPayServer.Client.Models
+@using BTCPayServer.Services
+@using Tillstone.Controllers
+@using Tillstone.Payments
+@using Tillstone.Services
+@model StellarLinkPaymentViewModel
+@inject StellarNetwork Network
+@inject DisplayFormatter DisplayFormatter
+@inject TransactionLinkProviders TransactionLinkProviders
+@{
+    var title = Model.Target is null ? "Link a Stellar payment" : "Check before you link";
+    ViewData.SetLayoutModel(new LayoutModel("TillstoneStellarPayments", title));
+    ViewData.SetBreadcrumbs([
+        new("Stellar payments", Url.Action("Payments", "UIStellarPayments", new { area = Plugin.Area, storeId = Model.StoreId })),
+        new("Link", Active: true)
+    ]);
+    var incoming = Model.Payment?.Received.Payment;
+    var code = Model.Payment?.Received.Asset.Code;
+    string Format(decimal value) => UIStellarWalletController.Format(value);
+}
+
+<div class="sticky-header">
+    <vc:title-header />
+</div>
+<partial name="_StatusMessage" />
+
+@if (Network != StellarNetwork.Mainnet)
+{
+    <p><span class="badge text-bg-warning">Stellar testnet: test coins only</span></p>
+}
+@if (Model.Error != null)
+{
+    <div class="alert alert-danger" role="alert" id="TillstoneLinkError">@Model.Error</div>
+    <p>The payment was not linked.</p>
+    <div class="d-flex flex-wrap gap-3">
+        @if (!string.IsNullOrEmpty(Model.InvoiceId))
+        {
+            <a class="btn btn-secondary" asp-action="ChooseInvoice" asp-route-storeId="@Model.StoreId" asp-route-paymentMethodId="@Model.PaymentMethodId" asp-route-operationId="@Model.OperationId">Choose another invoice</a>
+        }
+        <a class="btn btn-secondary" asp-action="Payments" asp-route-storeId="@Model.StoreId">Back to the payments</a>
+    </div>
+    return;
+}
+
+@if (Model.Target != null)
+{
+    var due = Model.Target.Due;
+    var invoice = Model.Target.Invoice;
+    @if (due != null && due != incoming.Amount)
+    {
+        <div class="alert alert-warning" role="note" id="TillstoneAmountDiffers">
+            <strong>The amounts are not the same.</strong> The payment is @Format(incoming.Amount) @code, and the invoice still asks for @Format(due.Value) @code.
+            @(incoming.Amount < due ? "BTCPay Server will count it as a partial payment." : "BTCPay Server will count more than the invoice asks for.")
+        </div>
+    }
+    @if (Model.Payment.InvoiceId != null && Model.Payment.InvoiceId != invoice.Id)
+    {
+        <div class="alert alert-warning" role="note" id="TillstoneOtherMemo">The memo of this payment is from another invoice, @Model.Payment.InvoiceId.</div>
+    }
+    @if (incoming.CreatedAt < invoice.InvoiceTime)
+    {
+        <div class="alert alert-warning" role="note" id="TillstoneOlderPayment">This payment was made before the invoice was created.</div>
+    }
+    @if (invoice.Status == InvoiceStatus.Expired)
+    {
+        <div class="alert alert-info" role="note" id="TillstoneExpired">This invoice has expired. BTCPay Server will not settle it by itself. After linking you can mark it as settled on the invoice page.</div>
+    }
+}
+
+<div class="row">
+    <div class="col-12 col-lg-6 mb-4">
+        <h5>Payment</h5>
+        <dl class="mb-0" id="TillstonePayment">
+            <dt>Amount</dt>
+            <dd data-sensitive>@Format(incoming.Amount) @code</dd>
+            <dt>Time</dt>
+            <dd>@incoming.CreatedAt.ToBrowserDate()</dd>
+            <dt>From</dt>
+            <dd class="font-monospace text-break">@incoming.From</dd>
+            <dt>Memo</dt>
+            <dd class="text-break">@(string.IsNullOrEmpty(incoming.Memo) ? "none" : StellarListener.Printable(incoming.Memo))</dd>
+            <dt>Transaction</dt>
+            <dd class="text-break"><a class="font-monospace" href="@TransactionLinkProviders.GetTransactionLink(Model.Payment.Received.Asset.PaymentMethodId, incoming.TransactionHash)" rel="noreferrer noopener" target="_blank">@incoming.TransactionHash</a></dd>
+            @if (Model.Target is null)
+            {
+                <dt>Why it is on no invoice</dt>
+                <dd class="text-break">@Model.Payment.Reason</dd>
+            }
+        </dl>
+    </div>
+    @if (Model.Target != null)
+    {
+        var invoice = Model.Target.Invoice;
+        <div class="col-12 col-lg-6 mb-4">
+            <h5>Invoice</h5>
+            <dl class="mb-0" id="TillstoneInvoice">
+                <dt>Still to pay</dt>
+                <dd data-sensitive>@(Model.Target.Due is null ? "The customer chooses the amount" : $"{Format(Model.Target.Due.Value)} {code}")</dd>
+                <dt>Created</dt>
+                <dd>@invoice.InvoiceTime.ToBrowserDate()</dd>
+                <dt>Invoice id</dt>
+                <dd class="text-break"><a asp-area="" asp-controller="UIInvoice" asp-action="Invoice" asp-route-storeId="@Model.StoreId" asp-route-invoiceId="@invoice.Id">@invoice.Id</a></dd>
+                @if (!string.IsNullOrEmpty(invoice.Metadata.OrderId))
+                {
+                    <dt>Order id</dt>
+                    <dd class="text-break">@invoice.Metadata.OrderId</dd>
+                }
+                <dt>Price</dt>
+                <dd data-sensitive>@DisplayFormatter.Currency(invoice.Price, invoice.Currency)</dd>
+                <dt>Status</dt>
+                <dd>@invoice.GetInvoiceState()</dd>
+            </dl>
+        </div>
+    }
+</div>
+
+@if (Model.Target != null)
+{
+    <form method="post" asp-action="Link" asp-route-storeId="@Model.StoreId" asp-route-paymentMethodId="@Model.PaymentMethodId" asp-route-operationId="@Model.OperationId">
+        <input type="hidden" name="invoiceId" value="@Model.Target.Invoice.Id" />
+        <p class="text-muted">This cannot be undone: BTCPay Server has no way to take a payment off an invoice.</p>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary" id="TillstoneLinkPayment">Link payment to invoice</button>
+            <a class="btn btn-secondary" asp-action="ChooseInvoice" asp-route-storeId="@Model.StoreId" asp-route-paymentMethodId="@Model.PaymentMethodId" asp-route-operationId="@Model.OperationId">Choose another invoice</a>
+        </div>
+    </form>
+}
+else if (!Model.Payment.CanLink)
+{
+    <a class="btn btn-secondary" asp-action="Payments" asp-route-storeId="@Model.StoreId">Back to the payments</a>
+}
+else
+{
+    <h5>Invoices that ask for exactly @Format(incoming.Amount) @code</h5>
+    @if (Model.Suggestions.Count == 0)
+    {
+        <p class="text-muted" id="TillstoneNoSuggestions">There are none among the latest @StellarPaymentLinkService.MaxInvoicesToCompare new and expired invoices from before this payment.</p>
+    }
+    else
+    {
+        <ul class="list-unstyled border-top mb-4" id="TillstoneSuggestions">
+            @foreach (var (invoice, _) in Model.Suggestions)
+            {
+                <li class="d-flex flex-wrap align-items-center justify-content-between gap-3 py-3 border-bottom">
+                    <div>
+                        <div class="text-break">@invoice.Id@(string.IsNullOrEmpty(invoice.Metadata.OrderId) ? "" : $", order {invoice.Metadata.OrderId}")</div>
+                        <div class="text-muted">@DisplayFormatter.Currency(invoice.Price, invoice.Currency), @invoice.GetInvoiceState(), created @invoice.InvoiceTime.ToBrowserDate()</div>
+                    </div>
+                    <a class="btn btn-secondary btn-sm" asp-action="ConfirmLink" asp-route-storeId="@Model.StoreId" asp-route-paymentMethodId="@Model.PaymentMethodId" asp-route-operationId="@Model.OperationId" asp-route-invoiceId="@invoice.Id" aria-label="Choose invoice @invoice.Id">Choose</a>
+                </li>
+            }
+        </ul>
+    }
+    <form method="get" asp-action="ConfirmLink" asp-route-storeId="@Model.StoreId" asp-route-paymentMethodId="@Model.PaymentMethodId" asp-route-operationId="@Model.OperationId" class="row">
+        <div class="col-12 col-lg-6">
+            <label for="invoiceId" class="form-label">Or enter an invoice id</label>
+            <div class="d-flex gap-2">
+                <input id="invoiceId" name="invoiceId" class="form-control font-monospace" value="@Model.InvoiceId" autocomplete="off" spellcheck="false" required />
+                <button type="submit" class="btn btn-primary">Continue</button>
+            </div>
+            <div class="form-text">You see the payment and the invoice next to each other before anything is linked.</div>
+        </div>
+    </form>
+}

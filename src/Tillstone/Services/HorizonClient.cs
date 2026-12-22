@@ -25,6 +25,26 @@ public class HorizonClient(HttpClient http, string horizonUrl)
         return page.GetProperty("_embedded").GetProperty("records").EnumerateArray().ToList();
     }
 
+    // The latest payments, newest first. Before is the paging token of the last payment on the page before this one.
+    public async Task<List<JsonElement>> GetLatestPayments(string address, long? before, CancellationToken cancellationToken)
+    {
+        var page = await Get($"accounts/{address}/payments?join=transactions&order=desc&limit={PageSize}" + (before is null ? "" : $"&cursor={before}"), cancellationToken);
+        return page.GetProperty("_embedded").GetProperty("records").EnumerateArray().ToList();
+    }
+
+    // Returns null when Horizon does not have this operation, or no longer.
+    public async Task<JsonElement?> GetOperation(long id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Get($"operations/{id}?join=transactions", cancellationToken);
+        }
+        catch (HttpResponseException e) when (e.StatusCode is (int)HttpStatusCode.NotFound or (int)HttpStatusCode.Gone)
+        {
+            return null;
+        }
+    }
+
     // Returns null when the ledger is older than the history this Horizon keeps.
     public async Task<DateTimeOffset?> GetLedgerCloseTime(long ledger, CancellationToken cancellationToken)
     {
@@ -59,10 +79,27 @@ public sealed record IncomingPayment(string Id, string TransactionHash, bool Tra
     public static IncomingPayment Read(JsonElement record)
     {
         var type = Required(record, "type");
-        if (type is not ("payment" or "path_payment_strict_receive" or "path_payment_strict_send"))
-            return null;
+        return type is "payment" or "path_payment_strict_receive" or "path_payment_strict_send"
+            ? Read(record, record, type == "payment" ? null : ReadPaidWith(record))
+            : null;
+    }
 
-        var assetType = Required(record, "asset_type");
+    // The transfers to this address by a contract, in any asset. Empty for any other operation.
+    public static List<IncomingPayment> ReadContractTransfers(JsonElement record, string address)
+    {
+        var changes = Field(record, "asset_balance_changes");
+        if (Required(record, "type") != "invoke_host_function" || changes.ValueKind != JsonValueKind.Array)
+            return [];
+        return changes.EnumerateArray()
+            .Where(change => Optional(change, "type") == "transfer" && Optional(change, "to") == address)
+            .Select(change => Read(record, change, null))
+            .ToList();
+    }
+
+    // The transfer has the sender, the receiver, the asset and the amount. For a plain payment that is the operation itself.
+    private static IncomingPayment Read(JsonElement record, JsonElement transfer, string paidWith)
+    {
+        var assetType = Required(transfer, "asset_type");
         var isNative = assetType == "native";
         return new IncomingPayment(
             Required(record, "id"),
@@ -76,17 +113,17 @@ public sealed record IncomingPayment(string Id, string TransactionHash, bool Tra
             DateTimeOffset.TryParse(Required(record, "created_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var createdAt)
                 ? createdAt
                 : throw Unreadable("created_at"),
-            Required(record, "from"),
-            Required(record, "to"),
+            Required(transfer, "from"),
+            Required(transfer, "to"),
             assetType,
-            isNative ? null : Required(record, "asset_code"),
-            isNative ? null : Required(record, "asset_issuer"),
-            decimal.TryParse(Required(record, "amount"), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+            isNative ? null : Required(transfer, "asset_code"),
+            isNative ? null : Required(transfer, "asset_issuer"),
+            decimal.TryParse(Required(transfer, "amount"), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
                 ? amount
                 : throw Unreadable("amount"),
             Required(Field(record, "transaction"), "memo_type"),
             Optional(Field(record, "transaction"), "memo"),
-            type == "payment" ? null : ReadPaidWith(record));
+            paidWith);
     }
 
     // The place of a record in the list, also for operations that are not a payment.

@@ -38,7 +38,13 @@
             @foreach (var row in rows)
             {
                 <tr>
-                    <td>@row.Payment.PaymentMethodId</td>
+                    <td>
+                        @row.Payment.PaymentMethodId
+                        @if (row.Details.LinkedByHand)
+                        {
+                            <span class="badge text-bg-info tillstone-linked-by-hand">linked by hand</span>
+                        }
+                    </td>
                     <td><vc:truncate-center text="@row.Details.From" classes="truncate-center-id" /></td>
                     <td><vc:truncate-center text="@row.Details.TransactionHash" link="@row.Link" classes="truncate-center-id" /></td>
                     <td>@(string.IsNullOrEmpty(row.Details.PaidWith) ? "-" : row.Details.PaidWith)</td>
