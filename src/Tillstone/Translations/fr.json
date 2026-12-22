@@ -204,6 +204,7 @@
   "Tillstone cannot read this payment. Check it by hand.": "Tillstone ne peut pas lire ce paiement. Vérifiez-le vous-même.",
   "The memo matches no invoice of this store. It can belong to another store with the same address, so this payment cannot be linked here.": "Le memo ne correspond à aucune facture de cette boutique. Il peut appartenir à une autre boutique avec la même adresse, donc ce paiement ne peut pas être associé ici.",
   "Paid by a contract that made {0} {1} transfers to you in one operation. BTCPay Server keeps one payment per operation, so this one cannot be linked.": "Payé par un contrat qui vous a fait {0} transferts en {1} dans une seule opération. BTCPay Server garde un seul paiement par opération, donc celui-ci ne peut pas être associé.",
+  "Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. A server admin, or someone who can change the invoices of both stores, can link it.": "Une autre boutique sur ce serveur utilise la même adresse, donc Tillstone ne peut pas savoir à quelle boutique ce paiement est destiné. Un administrateur du serveur, ou une personne qui peut modifier les factures des deux boutiques, peut l'associer.",
   "The memo matches no invoice of this store.": "Le memo ne correspond à aucune facture de cette boutique.",
   "No memo.": "Pas de memo.",
   "The memo has a type that Tillstone does not use ({0}).": "Le memo est d'un type que Tillstone n'utilise pas ({0}).",

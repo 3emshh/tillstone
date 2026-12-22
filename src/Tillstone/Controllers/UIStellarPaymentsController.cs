@@ -8,6 +8,7 @@ using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Client;
 using BTCPayServer.Client.Models;
+using BTCPayServer.Security;
 using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,7 +24,7 @@ namespace Tillstone.Controllers;
 [Authorize(Policy = Policies.CanViewInvoices, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [AutoValidateAntiforgeryToken]
 public class UIStellarPaymentsController(StellarPaymentLinkService links, NicolasDorier.RateLimits.IRateLimitService rateLimits,
-    IStringLocalizer localizer) : Controller
+    IAuthorizationService authorization, IStringLocalizer localizer) : Controller
 {
     private LocalizedString TooManyRequests => localizer["Too many requests to Stellar in a short time. Wait a minute and try again."];
 
@@ -51,7 +52,7 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
             {
                 try
                 {
-                    page = await links.GetPayments(storeId, storeAddress, assets, before, cancellationToken);
+                    page = await links.GetPayments(storeId, storeAddress, assets, before, MayModifyInvoices, cancellationToken);
                 }
                 catch (StellarLinkException e)
                 {
@@ -76,7 +77,7 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
             return Refused(vm, TooManyRequests, 429);
         try
         {
-            (vm.Payment, vm.Suggestions) = await links.GetSuggestions(storeId, address, asset, operationId, cancellationToken);
+            (vm.Payment, vm.Suggestions) = await links.GetSuggestions(storeId, address, asset, operationId, MayModifyInvoices, cancellationToken);
             vm.InvoiceId = vm.Payment.InvoiceId;
         }
         catch (StellarLinkException e)
@@ -110,10 +111,10 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
         {
             if (!link)
             {
-                (vm.Payment, vm.Target) = await links.Check(storeId, asset, operationId, invoiceId, cancellationToken);
+                (vm.Payment, vm.Target) = await links.Check(storeId, asset, operationId, invoiceId, MayModifyInvoices, cancellationToken);
                 return View("StellarLinkPayment", vm);
             }
-            var (linked, state, changed) = await links.Link(storeId, asset, operationId, invoiceId, cancellationToken);
+            var (linked, state, changed) = await links.Link(storeId, asset, operationId, invoiceId, MayModifyInvoices, cancellationToken);
             return ToInvoice(storeId, linked.Target.Invoice.Id, state.Status == InvoiceStatus.Settled ? StatusMessageModel.StatusSeverity.Success : StatusMessageModel.StatusSeverity.Warning,
                 Describe(asset, linked.Payment.Received.Payment.Amount, state, changed));
         }
@@ -125,6 +126,24 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
         catch (StellarLinkException e)
         {
             return Refused(vm, e.Message);
+        }
+    }
+
+    // For another store than the one of this page. BTCPay's check gives a server admin this permission only in the
+    // stores where they have a role, so that is a question of its own.
+    private async Task<bool> MayModifyInvoices(string storeId)
+    {
+        if (User.IsInRole(Roles.ServerAdmin))
+            return true;
+        // BTCPay remembers the store it checked last as the store of the page and the menu.
+        var storeOfThePage = HttpContext.Items[BuiltInPermissionHandler.StoreKey];
+        try
+        {
+            return (await authorization.AuthorizeAsync(User, storeId, Policies.CanModifyInvoices)).Succeeded;
+        }
+        finally
+        {
+            HttpContext.Items[BuiltInPermissionHandler.StoreKey] = storeOfThePage;
         }
     }
 

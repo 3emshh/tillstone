@@ -3,15 +3,21 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using BTCPayServer;
+using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Abstractions.Models;
+using BTCPayServer.Client;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Data;
 using BTCPayServer.HostedServices;
 using BTCPayServer.Logging;
+using BTCPayServer.Security;
+using BTCPayServer.Security.Greenfield;
 using BTCPayServer.Services;
 using BTCPayServer.Services.Invoices;
+using BTCPayServer.Services.Stores;
 using Dapper;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -19,6 +25,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using StellarDotnetSdk.Accounts;
 using StellarDotnetSdk.Transactions;
 using Tillstone.Controllers;
@@ -49,6 +56,8 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     private InvoiceWatcher watcher = null!;
     private StoreData store = null!;
     private string address = null!;
+    private string user = "user";
+    private bool isServerAdmin;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -72,6 +81,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         store = await database.CreateStore();
         address = horizon.CreateAccount();
         SetAddresses(address, address);
+        await Save(store);
     }
 
     public async ValueTask DisposeAsync()
@@ -472,6 +482,130 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
 
         Assert.Equal((reason, null, false), (shown.Reason.Value, shown.InvoiceId, shown.CanLink));
         await AssertRefused(Id, invoice.Id, reason);
+    }
+
+    // Several stores with the same address
+
+    private const string UsedByAnotherStore = "Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. A server admin, or someone who can change the invoices of both stores, can link it.";
+    private const string MemoOfAnotherStore = "The memo matches no invoice of this store. It can belong to another store with the same address, so this payment cannot be linked here.";
+
+    [Theory]
+    [InlineData("XLM", true)]
+    [InlineData("USDC", true)]
+    [InlineData("EURC", true)]
+    [InlineData("EURC", false)]
+    public async Task APaymentWithoutAMemoStaysUnlinkedWhenAnotherStoreUsesTheAddress(string asset, bool switchedOn)
+    {
+        var invoice = await CreateInvoice();
+        await CreateOtherStore(asset, switchedOn);
+        horizon.Add(address, Payment(Ledger, "10", null));
+
+        await AssertCannotLink(invoice, UsedByAnotherStore);
+    }
+
+    [Theory]
+    [InlineData("a type that Tillstone does not use")]
+    [InlineData("no invoice")]
+    [InlineData("a store with another address")]
+    public async Task AMemoThatSaysNothingAboutTheStoresWithThisAddressCountsAsNoMemo(string memoOf)
+    {
+        var invoice = await CreateInvoice();
+        await CreateOtherStore("XLM");
+        var stranger = await CreateInvoice(store: await database.CreateStore(), address: horizon.CreateAccount());
+        var payment = Payment(Ledger, "10", memoOf == "a store with another address" ? Memo(stranger) : "123");
+        if (memoOf == "a type that Tillstone does not use")
+            payment["transaction"]!["memo_type"] = "id";
+        horizon.Add(address, payment);
+
+        await AssertCannotLink(invoice, UsedByAnotherStore);
+    }
+
+    [Fact]
+    public async Task SomeoneWhoMayModifyTheInvoicesOfBothStoresLinksAPaymentWithoutAMemo()
+    {
+        var invoice = await CreateInvoice();
+        await AddRole(await CreateOtherStore("XLM"), Policies.CanModifyInvoices);
+        horizon.Add(address, Payment(Ledger, "10", null));
+
+        var controller = CreateController();
+        var vm = Assert.IsType<StellarPaymentsViewModel>(Assert.IsType<ViewResult>(await controller.Payments(store.Id, null!, null, Cancellation)).Model);
+        var shown = Assert.Single(Assert.Single(vm.Addresses).Page.Payments);
+        Assert.Equal(("No memo.", true), (shown.Reason.Value, shown.CanLink));
+        // BTCPay takes the store for the page and the menu from here.
+        Assert.Same(store, controller.HttpContext.Items[BuiltInPermissionHandler.StoreKey]);
+        Assert.Same(store, controller.HttpContext.GetStoreData());
+
+        Assert.True((await Choose(Id)).Payment.CanLink);
+        await Confirm(Id, invoice.Id);
+        await Link(Id, invoice);
+        Assert.Single(await PaymentsOf(invoice));
+    }
+
+    // BTCPay does not give a server admin the permission to modify invoices in a store where they have no role.
+    [Fact]
+    public async Task AServerAdminLinksAPaymentWithoutAMemo()
+    {
+        var invoice = await CreateInvoice();
+        await CreateOtherStore("XLM");
+        horizon.Add(address, Payment(Ledger, "10", null));
+        isServerAdmin = true;
+
+        Assert.True(Assert.Single((await GetPage()).Payments).CanLink);
+        Assert.True((await Choose(Id)).Payment.CanLink);
+        await Confirm(Id, invoice.Id);
+        await Link(Id, invoice);
+        Assert.Single(await PaymentsOf(invoice));
+    }
+
+    [Fact]
+    public async Task ThePermissionIsNeededInEveryStoreWithTheAddress()
+    {
+        var invoice = await CreateInvoice();
+        await AddRole(await CreateOtherStore("XLM"), Policies.CanModifyInvoices);
+        await AddRole(await CreateOtherStore("USDC"), Policies.CanViewInvoices);
+        horizon.Add(address, Payment(Ledger, "10", null));
+
+        await AssertCannotLink(invoice, UsedByAnotherStore);
+    }
+
+    // The memo shows that the payment is for the other store, so here it does not matter who asks.
+    [Fact]
+    public async Task APaymentStaysForTheInvoiceOfItsMemoWhenThatDoesNotOfferTheAsset()
+    {
+        var invoice = await CreateInvoice();
+        var foreign = await database.CreateInvoice(invoices, new([handlers[Xlm.PaymentMethodId]]), address, paidAt.AddMinutes(-5));
+        Assert.Null(foreign.GetPaymentPrompt(Usdc.PaymentMethodId));
+        horizon.Add(address, Payment(Ledger, "10", Memo(foreign), Usdc));
+        isServerAdmin = true;
+
+        await AssertCannotLink(invoice, MemoOfAnotherStore, Usdc);
+    }
+
+    [Fact]
+    public async Task APaymentStaysForTheStoreOfItsMemoWhenTheInvoiceStillExpectsAnEarlierAddress()
+    {
+        var invoice = await CreateInvoice();
+        var other = await CreateOtherStore("XLM");
+        var foreign = await CreateInvoice(store: new StoreData { Id = other.Id, StoreBlob = other.StoreBlob }, address: horizon.CreateAccount());
+        horizon.Add(address, Payment(Ledger, "10", Memo(foreign)));
+        isServerAdmin = true;
+
+        await AssertCannotLink(invoice, MemoOfAnotherStore);
+    }
+
+    [Fact]
+    public async Task APaymentWithAMemoOfThisStoreCanBeLinkedWhenAnotherStoreUsesTheAddress()
+    {
+        var invoice = await CreateInvoice();
+        await CreateOtherStore("XLM");
+        horizon.Add(address, Payment(Ledger, "10", Memo(invoice)));
+
+        var shown = Assert.Single((await GetPage()).Payments);
+        Assert.Equal((invoice.Id, true), (shown.InvoiceId, shown.CanLink));
+        Assert.True((await Choose(Id)).Payment.CanLink);
+        await Confirm(Id, invoice.Id);
+        await Link(Id, invoice);
+        Assert.Single(await PaymentsOf(invoice));
     }
 
     [Theory]
@@ -875,6 +1009,41 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         store.SetPaymentMethodConfig(handlers[Eurc.PaymentMethodId], eurc is null ? null : new StellarPaymentMethodConfig { Address = eurc });
     }
 
+    private async Task Save(StoreData store)
+    {
+        await using var context = database.Tester.CreateContext();
+        context.Stores.Update(store);
+        await context.SaveChangesAsync(Cancellation);
+    }
+
+    // Another store on this server that has the same address in its settings, for one asset.
+    private async Task<StoreData> CreateOtherStore(string asset, bool switchedOn = true)
+    {
+        var other = await database.CreateStore();
+        var paymentMethodId = Network.Assets.Single(a => a.Code == asset).PaymentMethodId;
+        other.SetPaymentMethodConfig(handlers[paymentMethodId], new StellarPaymentMethodConfig { Address = address });
+        var blob = other.GetStoreBlob();
+        blob.SetExcluded(paymentMethodId, !switchedOn);
+        other.SetStoreBlob(blob);
+        await Save(other);
+        await using var context = database.Tester.CreateContext();
+        var saved = await context.Stores.AsNoTracking().SingleAsync(s => s.Id == other.Id, Cancellation);
+        Assert.Equal(address, saved.GetPaymentMethodConfig<StellarPaymentMethodConfig>(paymentMethodId, handlers)?.Address);
+        return other;
+    }
+
+    // Gives the user of this test a role with one permission in this store.
+    private async Task AddRole(StoreData store, string permission)
+    {
+        await using var context = database.Tester.CreateContext();
+        if (user == "user")
+            context.Users.Add(new ApplicationUser { Id = user = Guid.NewGuid().ToString() });
+        var role = new StoreRole { Id = Guid.NewGuid().ToString(), StoreDataId = store.Id, Role = "Only " + permission, Permissions = [permission] };
+        context.StoreRoles.Add(role);
+        context.UserStore.Add(new UserStore { ApplicationUserId = user, StoreDataId = store.Id, StoreRoleId = role.Id });
+        await context.SaveChangesAsync(Cancellation);
+    }
+
     // From 5 minutes before the payments, or an hour when it has expired.
     private async Task<InvoiceEntity> CreateInvoice(StoreData? store = null, string? address = null, InvoiceStatus status = InvoiceStatus.New, DateTimeOffset? time = null, decimal price = 10m, string currency = "USD")
     {
@@ -913,19 +1082,46 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
             CreateRecorder(), Network, new HorizonClient(http, Network.HorizonUrl), new StellarDotnetSdk.Server(Network.HorizonUrl, http), NullLogger<StellarListener>.Instance);
     }
 
+    // What BTCPay's login and permission check leave behind for a controller.
     private ControllerContext CreateContext(string user, StoreData? from = null)
     {
-        var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user)], "test")) };
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user), new(GreenfieldConstants.ClaimTypes.Permission, Policies.Unrestricted) };
+        if (isServerAdmin)
+            claims.Add(new Claim(ClaimTypes.Role, Roles.ServerAdmin));
+        var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, BTCPayServer.Abstractions.Constants.AuthenticationSchemes.Cookie)) };
         http.SetStoreData(from ?? store);
+        http.Items[BuiltInPermissionHandler.StoreKey] = from ?? store;
         return new ControllerContext { HttpContext = http };
     }
 
-    private UIStellarPaymentsController CreateController(StellarPaymentLinkService? service = null, string? user = null, StoreData? from = null) =>
-        new(service ?? CreateService(), rateLimits, NullStringLocalizer.Instance)
+    // BTCPay's own permission check, with the roles in the database.
+    private IAuthorizationService CreateAuthorization(HttpContext http)
+    {
+        var factory = database.Tester.CreateContextFactory();
+        PolicyDefinition Define(string policy, params string[] included) => new(policy, new PermissionDisplay(policy, policy), null, included);
+        return new ServiceCollection()
+            .AddLogging()
+            .AddAuthorization()
+            .AddSingleton<IConfigureOptions<AuthorizationOptions>, PermissionAuthorizationOptionsSetup>()
+            .AddSingleton(new PermissionService([Define(Policies.Unrestricted), Define(Policies.CanModifyInvoices, Policies.CanViewInvoices), Define(Policies.CanViewInvoices)]))
+            .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = http })
+            .AddSingleton(new StoreRepository(factory, new(), events, null))
+            .AddSingleton(new APIKeyRepository(factory))
+            .AddSingleton<IPermissionHandler, BuiltInPermissionHandler>()
+            .AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>()
+            .BuildServiceProvider()
+            .GetRequiredService<IAuthorizationService>();
+    }
+
+    private UIStellarPaymentsController CreateController(StellarPaymentLinkService? service = null, string? user = null, StoreData? from = null)
+    {
+        var context = CreateContext(user ?? this.user, from);
+        return new(service ?? CreateService(), rateLimits, CreateAuthorization(context.HttpContext), NullStringLocalizer.Instance)
         {
-            ControllerContext = CreateContext(user ?? "user", from),
+            ControllerContext = context,
             TempData = new TempDataDictionary(new DefaultHttpContext(), new NoTempData())
         };
+    }
 
     private sealed class NoTempData : ITempDataProvider
     {
@@ -1002,6 +1198,21 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         }
         if (!string.IsNullOrEmpty(invoiceId) && await invoices.GetInvoice(invoiceId) is { } invoice)
             Assert.Equal(payments, (await PaymentsOf(invoice)).Count);
+    }
+
+    // The list, choosing an invoice, the confirmation page and the form all say the same, for the user of this test.
+    private async Task AssertCannotLink(InvoiceEntity invoice, string reason, StellarAsset? asset = null)
+    {
+        foreach (var payment in new[] { Assert.Single((await GetPage()).Payments), (await Choose(Id, asset: asset)).Payment })
+            Assert.Equal((reason, null, false), (payment.Reason.Value, payment.InvoiceId, payment.CanLink));
+        var pmi = (asset ?? Xlm).PaymentMethodId.ToString();
+        foreach (var link in new[] { false, true })
+        {
+            var controller = CreateController();
+            var result = link ? await controller.Link(store.Id, pmi, Id, invoice.Id, Cancellation) : await controller.ConfirmLink(store.Id, pmi, Id, invoice.Id, Cancellation);
+            Assert.Equal((reason, 400), (ModelOf(result).Error, controller.Response.StatusCode));
+        }
+        Assert.Empty(await PaymentsOf(invoice));
     }
 
     private async Task<List<PaymentEntity>> PaymentsOf(InvoiceEntity invoice) => (await invoices.GetInvoice(invoice.Id)).GetPayments(false);

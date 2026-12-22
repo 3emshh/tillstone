@@ -147,3 +147,12 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - A test script signed these transactions, not the Varial extension.
 - BTCPay shows the status of an invoice in English in every language, so Tillstone does that too. Messages from the wallet itself are shown as the wallet gives them.
 - Not tested in a browser: the note for mainnet, a refund that is still pending, and the messages for when Horizon cannot be reached.
+
+### 2026-12-22: two stores with the same address
+
+- Tested in Chrome on a new demo, in English and Dutch, at 1280 and 390 pixels wide. Store Alfa used an address for XLM and store Beta used the same address for USDC only. Five payments in XLM arrived at that address.
+- The owner of Alfa had no role in Beta. Three payments could not be linked, because another store uses the address: two without a memo and one with a memo that belongs to no invoice. None of them had a button in the list. For one of them the page to choose an invoice, the confirmation page and a form sent by hand were tried too. All refused, and the invoice stayed New.
+- A payment with the memo of an invoice of Beta had no button in the list of Alfa, also not for someone with a role in both stores. A payment with the memo of an invoice of Alfa had one.
+- The owner of Beta, with BTCPay's Employee role in Alfa, linked a payment without a memo: transaction c654362ebf14a3736116e1fd4f57be7d5eeafa6d2d9fac5456932cbaf1ff90cc.
+- A server admin with the Employee role in Alfa and no role in Beta linked the other one: transaction 6eec391986a95fbe18bf42c17b50ae3570c1479917e247d45553cdf46c55a085. Without a role in Alfa, the same admin could open the list, but got status 403 on the page to choose an invoice.
+- After each check of Beta, the page and the menu still showed Alfa.

@@ -9,6 +9,7 @@ using BTCPayServer.Client.Models;
 using BTCPayServer.Data;
 using BTCPayServer.Payments;
 using BTCPayServer.Services.Invoices;
+using Dapper;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
@@ -44,6 +45,7 @@ public record StellarLinkProposal(StellarUnlinkedPayment Payment, StellarInvoice
 
 // Finds the payments to a store that are on no invoice, and links one to an invoice when the merchant asks for it.
 // Nothing about them is stored: every page comes straight from Horizon.
+// MayModifyInvoices tells whether the user may modify the invoices of the store with this id.
 public class StellarPaymentLinkService(
     InvoiceRepository invoiceRepository,
     PaymentMethodHandlerDictionary handlers,
@@ -74,7 +76,8 @@ public class StellarPaymentLinkService(
         network.Assets.FirstOrDefault(a => a.PaymentMethodId.ToString() == paymentMethodId);
 
     // One page of Horizon's payments to this address, without the ones that are on an invoice.
-    public async Task<StellarPaymentsPage> GetPayments(string storeId, string address, List<StellarAsset> assets, long? before, CancellationToken cancellationToken)
+    public async Task<StellarPaymentsPage> GetPayments(string storeId, string address, List<StellarAsset> assets, long? before,
+        Func<string, Task<bool>> mayModifyInvoices, CancellationToken cancellationToken)
     {
         List<JsonElement> records;
         try
@@ -112,7 +115,7 @@ public class StellarPaymentLinkService(
 
         var last = records.LastOrDefault();
         return new StellarPaymentsPage(
-            await Explain(storeId, address, received, cancellationToken),
+            await Explain(storeId, address, received, mayModifyInvoices, cancellationToken),
             unreadable,
             records.Count,
             records.Count > 0 && last.TryGetProperty("created_at", out var createdAt) && createdAt.TryGetDateTimeOffset(out var since) ? since : null,
@@ -121,10 +124,10 @@ public class StellarPaymentLinkService(
 
     // The payment, with the invoices of this store it could be for. Address is the store's own address for this asset.
     public async Task<(StellarUnlinkedPayment Payment, List<StellarInvoiceToLink> Suggestions)> GetSuggestions(
-        string storeId, string address, StellarAsset asset, string operationId, CancellationToken cancellationToken)
+        string storeId, string address, StellarAsset asset, string operationId, Func<string, Task<bool>> mayModifyInvoices, CancellationToken cancellationToken)
     {
         await ThrowIfRecorded(storeId, asset, operationId, toThisStore: false);
-        var payment = await GetPayment(storeId, address, asset, operationId, cancellationToken) ??
+        var payment = await GetPayment(storeId, address, asset, operationId, mayModifyInvoices, cancellationToken) ??
             throw new StellarLinkException(localizer["This operation is not a successful {0} payment to your address.", asset.Code]);
         var invoices = await invoiceRepository.GetInvoices(new InvoiceQuery
         {
@@ -141,7 +144,8 @@ public class StellarPaymentLinkService(
     }
 
     // Checks everything again with Horizon and the database. Throws when this payment cannot be linked to this invoice.
-    public async Task<StellarLinkProposal> Check(string storeId, StellarAsset asset, string operationId, string invoiceId, CancellationToken cancellationToken)
+    public async Task<StellarLinkProposal> Check(string storeId, StellarAsset asset, string operationId, string invoiceId,
+        Func<string, Task<bool>> mayModifyInvoices, CancellationToken cancellationToken)
     {
         invoiceId = (invoiceId ?? "").Trim();
         var invoice = invoiceId.Length == 0 ? null : await invoiceRepository.GetInvoice(invoiceId);
@@ -153,7 +157,7 @@ public class StellarPaymentLinkService(
         if (string.IsNullOrEmpty(address))
             throw new StellarLinkException(localizer["This invoice cannot be paid in {0} on Stellar.", asset.Code]);
 
-        var payment = await GetPayment(storeId, address, asset, operationId, cancellationToken) ??
+        var payment = await GetPayment(storeId, address, asset, operationId, mayModifyInvoices, cancellationToken) ??
             throw new StellarLinkException(localizer["This operation is not a successful {0} payment to the address of this invoice, {1}.", asset.Code, address]);
         if (!payment.CanLink)
             throw new StellarLinkException(payment.Reason);
@@ -163,9 +167,9 @@ public class StellarPaymentLinkService(
     // Records the payment on the invoice, with everything as Horizon reports it now. Returns the status BTCPay gives
     // the invoice, and whether that is a new status.
     public async Task<(StellarLinkProposal Linked, InvoiceState State, bool Changed)> Link(
-        string storeId, StellarAsset asset, string operationId, string invoiceId, CancellationToken cancellationToken)
+        string storeId, StellarAsset asset, string operationId, string invoiceId, Func<string, Task<bool>> mayModifyInvoices, CancellationToken cancellationToken)
     {
-        var proposal = await Check(storeId, asset, operationId, invoiceId, cancellationToken);
+        var proposal = await Check(storeId, asset, operationId, invoiceId, mayModifyInvoices, cancellationToken);
         var id = proposal.Target.Invoice.Id;
         InvoiceEntity invoice;
         // From here on the merchant closing the page must not stop it halfway, so without the cancellation token.
@@ -242,7 +246,8 @@ public class StellarPaymentLinkService(
     }
 
     // Null when Horizon does not have it, or when it is not a successful payment in this asset to this address.
-    private async Task<StellarUnlinkedPayment> GetPayment(string storeId, string address, StellarAsset asset, string operationId, CancellationToken cancellationToken)
+    private async Task<StellarUnlinkedPayment> GetPayment(string storeId, string address, StellarAsset asset, string operationId,
+        Func<string, Task<bool>> mayModifyInvoices, CancellationToken cancellationToken)
     {
         if (!long.TryParse(operationId, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
             return null;
@@ -263,7 +268,7 @@ public class StellarPaymentLinkService(
         if (received is null)
             return null;
         await ThrowIfRecorded(storeId, asset, operationId, toThisStore: true);
-        return (await Explain(storeId, address, [received], cancellationToken)).Single();
+        return (await Explain(storeId, address, [received], mayModifyInvoices, cancellationToken)).Single();
     }
 
     // The successful payments in this operation from someone else to this address, in the assets of this network.
@@ -281,8 +286,9 @@ public class StellarPaymentLinkService(
             .ToList();
     }
 
-    // Why each payment is on no invoice.
-    private async Task<List<StellarUnlinkedPayment>> Explain(string storeId, string address, List<StellarReceivedPayment> payments, CancellationToken cancellationToken)
+    // Why each payment is on no invoice, and whether this user may link it.
+    private async Task<List<StellarUnlinkedPayment>> Explain(string storeId, string address, List<StellarReceivedPayment> payments,
+        Func<string, Task<bool>> mayModifyInvoices, CancellationToken cancellationToken)
     {
         var memos = payments.Select(p => StellarListener.ReadMemo(p.Payment.MemoType, p.Payment.Memo).Memo).Where(m => m != null).Distinct().ToArray();
         var paymentMethodIds = network.Assets.Select(a => a.PaymentMethodId.ToString()).ToArray();
@@ -293,25 +299,45 @@ public class StellarPaymentLinkService(
                 .AsNoTracking()
                 .ToListAsync(cancellationToken))
             .ToDictionary(a => (a.Address, a.PaymentMethodId), a => invoiceRepository.ToEntity(a.InvoiceData));
-        return payments.Select(p => Explain(storeId, address, p, byMemo)).ToList();
+        var otherStores = await FindOtherStores(context, storeId, address, paymentMethodIds, cancellationToken);
+        var mayModifyAll = true;
+        foreach (var otherStore in otherStores)
+            mayModifyAll = mayModifyAll && await mayModifyInvoices(otherStore);
+        return payments.Select(p => Explain(storeId, address, p, byMemo, otherStores, mayModifyAll)).ToList();
     }
 
+    // The other stores that have this address in their settings now, for any asset. An asset that is switched off counts too.
+    private static async Task<HashSet<string>> FindOtherStores(ApplicationDbContext context, string storeId, string address, string[] paymentMethodIds, CancellationToken cancellationToken) =>
+        (await context.Database.GetDbConnection().QueryAsync<string>(new CommandDefinition(
+            """
+            SELECT "Id" FROM "Stores"
+            WHERE "Id" <> @storeId AND EXISTS (
+                SELECT 1 FROM unnest(@paymentMethodIds) AS pmi
+                WHERE jsonb_extract_path_text("DerivationStrategies", pmi, 'address') = @address);
+            """,
+            new { storeId, address, paymentMethodIds }, cancellationToken: cancellationToken)))
+        .ToHashSet();
+
     private StellarUnlinkedPayment Explain(string storeId, string address, StellarReceivedPayment received,
-        Dictionary<(string Memo, string PaymentMethodId), InvoiceEntity> byMemo)
+        Dictionary<(string Memo, string PaymentMethodId), InvoiceEntity> byMemo, HashSet<string> otherStores, bool mayModifyAll)
     {
         var code = received.Asset.Code;
         var pmi = received.Asset.PaymentMethodId;
         var (memo, problem) = StellarListener.ReadMemo(received.Payment.MemoType, received.Payment.Memo);
         var match = memo is null ? null : byMemo.GetValueOrDefault((memo, pmi.ToString()));
         var isExpected = match?.GetPaymentPrompt(pmi)?.Destination == address;
-        var own = memo is null ? null : byMemo.Where(m => m.Key.Memo == memo && m.Value.StoreId == storeId).Select(m => m.Value).FirstOrDefault();
+        var ofMemo = byMemo.Where(m => m.Key.Memo == memo).Select(m => m.Value).ToList();
+        var own = ofMemo.FirstOrDefault(i => i.StoreId == storeId);
 
         // Anyone can fill in any address in their own store, also the address of another store. Without this
         // check they could take a payment there before the listener records it on the right invoice.
-        if (isExpected && match.StoreId != storeId)
+        if (ofMemo.Any(i => i.StoreId != storeId && (otherStores.Contains(i.StoreId) || network.Assets.Any(a => i.GetPaymentPrompt(a.PaymentMethodId)?.Destination == address))))
             return new StellarUnlinkedPayment(received, localizer["The memo matches no invoice of this store. It can belong to another store with the same address, so this payment cannot be linked here."], null, false);
         if (received.Transfers > 1)
             return new StellarUnlinkedPayment(received, localizer["Paid by a contract that made {0} {1} transfers to you in one operation. BTCPay Server keeps one payment per operation, so this one cannot be linked.", received.Transfers, code], own?.Id, false);
+        // Without a memo of this store nothing shows which of the stores the customer paid.
+        if (own is null && !mayModifyAll)
+            return new StellarUnlinkedPayment(received, localizer["Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. A server admin, or someone who can change the invoices of both stores, can link it."], null, false);
 
         var reason = own is null
             ? problem switch

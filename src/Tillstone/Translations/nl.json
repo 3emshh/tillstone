@@ -204,6 +204,7 @@
   "Tillstone cannot read this payment. Check it by hand.": "Tillstone kan deze betaling niet lezen. Controleer die zelf.",
   "The memo matches no invoice of this store. It can belong to another store with the same address, so this payment cannot be linked here.": "De memo hoort bij geen enkele factuur van deze winkel. Hij kan van een andere winkel met hetzelfde adres zijn, dus deze betaling kan hier niet worden gekoppeld.",
   "Paid by a contract that made {0} {1} transfers to you in one operation. BTCPay Server keeps one payment per operation, so this one cannot be linked.": "Betaald door een contract dat in één operatie {0} keer {1} naar je overmaakte. BTCPay Server bewaart één betaling per operatie, dus deze kan niet worden gekoppeld.",
+  "Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. A server admin, or someone who can change the invoices of both stores, can link it.": "Een andere winkel op deze server gebruikt hetzelfde adres, dus Tillstone kan niet zien voor welke winkel deze betaling is. Een serverbeheerder, of iemand die de facturen van beide winkels mag wijzigen, kan de betaling koppelen.",
   "The memo matches no invoice of this store.": "De memo hoort bij geen enkele factuur van deze winkel.",
   "No memo.": "Geen memo.",
   "The memo has a type that Tillstone does not use ({0}).": "De memo heeft een soort die Tillstone niet gebruikt ({0}).",
