@@ -1,4 +1,5 @@
 using System.Net;
+using BTCPayServer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +23,7 @@ public class WalletRateLimitTests
     // Without a payment method the endpoint answers 400 before it needs the database or Horizon.
     private async Task<bool> IsAllowed(string? address, bool submit = false)
     {
-        var controller = new UIStellarWalletController(null!, StellarNetwork.Testnet, null!, rateLimits)
+        var controller = new UIStellarWalletController(null!, StellarNetwork.Testnet, null!, rateLimits, NullStringLocalizer.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

@@ -10,6 +10,7 @@ using BTCPayServer.Data;
 using BTCPayServer.Payments;
 using BTCPayServer.Services.Invoices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using StellarDotnetSdk.Exceptions;
 using StellarDotnetSdk.Requests;
@@ -20,7 +21,7 @@ using StoreData = BTCPayServer.Data.StoreData;
 namespace Tillstone.Services;
 
 // The message is written for the merchant. It never says anything about an invoice of another store.
-public class StellarLinkException(string message) : Exception(message)
+public class StellarLinkException(LocalizedString message) : Exception(message)
 {
     // Set when the payment is already on this invoice, for example after a double click.
     public string AlreadyOnInvoiceId { get; init; }
@@ -31,7 +32,7 @@ public class StellarLinkException(string message) : Exception(message)
 public record StellarReceivedPayment(StellarAsset Asset, IncomingPayment Payment, bool ThroughContract, int Transfers);
 
 // InvoiceId is the invoice of this store that the memo belongs to, if any.
-public record StellarUnlinkedPayment(StellarReceivedPayment Received, string Reason, string InvoiceId, bool CanLink);
+public record StellarUnlinkedPayment(StellarReceivedPayment Received, LocalizedString Reason, string InvoiceId, bool CanLink);
 
 // Older is where the next page starts, or null. Unreadable has the transaction hashes of records that could not be read.
 public record StellarPaymentsPage(List<StellarUnlinkedPayment> Payments, List<string> Unreadable, int Read, DateTimeOffset? Since, long? Older);
@@ -49,6 +50,7 @@ public class StellarPaymentLinkService(
     StellarPaymentRecorder recorder,
     StellarNetwork network,
     HorizonClient horizon,
+    IStringLocalizer localizer,
     ILogger<StellarPaymentLinkService> logger)
 {
     internal const int MaxInvoicesToCompare = 500;
@@ -81,7 +83,7 @@ public class StellarPaymentLinkService(
         }
         catch (HttpResponseException e) when (e.StatusCode == 404)
         {
-            throw new StellarLinkException($"This account does not exist on Stellar {network.Name} yet.");
+            throw new StellarLinkException(localizer["This account does not exist on Stellar {0} yet.", network.Name]);
         }
 
         var received = new List<StellarReceivedPayment>();
@@ -123,7 +125,7 @@ public class StellarPaymentLinkService(
     {
         await ThrowIfRecorded(storeId, asset, operationId, toThisStore: false);
         var payment = await GetPayment(storeId, address, asset, operationId, cancellationToken) ??
-            throw new StellarLinkException($"This operation is not a successful {asset.Code} payment to your address.");
+            throw new StellarLinkException(localizer["This operation is not a successful {0} payment to your address.", asset.Code]);
         var invoices = await invoiceRepository.GetInvoices(new InvoiceQuery
         {
             StoreId = [storeId],
@@ -144,15 +146,15 @@ public class StellarPaymentLinkService(
         invoiceId = (invoiceId ?? "").Trim();
         var invoice = invoiceId.Length == 0 ? null : await invoiceRepository.GetInvoice(invoiceId);
         if (invoice is null || invoice.StoreId != storeId)
-            throw new StellarLinkException("This store has no invoice with this id.");
+            throw NoInvoice();
         await ThrowIfRecorded(storeId, asset, operationId, toThisStore: false);
         ThrowIfNotOpen(invoice, operationId);
         var address = invoice.GetPaymentPrompt(asset.PaymentMethodId)?.Destination;
         if (string.IsNullOrEmpty(address))
-            throw new StellarLinkException($"This invoice cannot be paid in {asset.Code} on Stellar.");
+            throw new StellarLinkException(localizer["This invoice cannot be paid in {0} on Stellar.", asset.Code]);
 
         var payment = await GetPayment(storeId, address, asset, operationId, cancellationToken) ??
-            throw new StellarLinkException($"This operation is not a successful {asset.Code} payment to the address of this invoice, {address}.");
+            throw new StellarLinkException(localizer["This operation is not a successful {0} payment to the address of this invoice, {1}.", asset.Code, address]);
         if (!payment.CanLink)
             throw new StellarLinkException(payment.Reason);
         return new StellarLinkProposal(payment, new StellarInvoiceToLink(invoice, GetDue(invoice, asset)));
@@ -170,7 +172,7 @@ public class StellarPaymentLinkService(
         await changes.WaitAsync(CancellationToken.None);
         try
         {
-            invoice = await invoiceRepository.GetInvoice(id) ?? throw new StellarLinkException("This store has no invoice with this id.");
+            invoice = await invoiceRepository.GetInvoice(id) ?? throw NoInvoice();
             await ThrowIfRecorded(storeId, asset, operationId, toThisStore: true);
             ThrowIfNotOpen(invoice, operationId);
             StellarRecordResult result;
@@ -182,13 +184,13 @@ public class StellarPaymentLinkService(
             {
                 logger.LogError(e, "Tillstone: could not link the payment in transaction {TransactionHash} to invoice {InvoiceId}",
                     proposal.Payment.Received.Payment.TransactionHash, id);
-                throw new StellarLinkException("BTCPay Server did not confirm that it saved the payment. Look at the invoice before you try again.");
+                throw new StellarLinkException(localizer["BTCPay Server did not confirm that it saved the payment. Look at the invoice before you try again."]);
             }
             // The listener or another BTCPay process can still have been first.
             if (result != StellarRecordResult.Recorded)
                 await ThrowIfRecorded(storeId, asset, operationId, toThisStore: true);
             if (result == StellarRecordResult.InvoiceIsGone)
-                throw new StellarLinkException("This store has no invoice with this id.");
+                throw NoInvoice();
         }
         finally
         {
@@ -198,6 +200,8 @@ public class StellarPaymentLinkService(
         var state = await WaitForNewState(id, before);
         return (proposal, state, state != before);
     }
+
+    private StellarLinkException NoInvoice() => new(localizer["This store has no invoice with this id."]);
 
     private static decimal? GetDue(InvoiceEntity invoice, StellarAsset asset) =>
         invoice.IsUnsetTopUp() ? null : invoice.GetPaymentPrompt(asset.PaymentMethodId).Calculate().Due;
@@ -215,13 +219,13 @@ public class StellarPaymentLinkService(
         }
     }
 
-    private static void ThrowIfNotOpen(InvoiceEntity invoice, string operationId)
+    private void ThrowIfNotOpen(InvoiceEntity invoice, string operationId)
     {
         if (invoice.Status is not (InvoiceStatus.New or InvoiceStatus.Expired))
-            throw new StellarLinkException($"The status of this invoice is {invoice.GetInvoiceState()}. Only a new or an expired invoice can get a payment.");
+            throw new StellarLinkException(localizer["The status of this invoice is {0}. Only a new or an expired invoice can get a payment.", invoice.GetInvoiceState()]);
         // BTCPay finds the payments of an invoice by their id, so it cannot have two with the same one.
         if (invoice.GetPayments(false).Any(p => p.Id == operationId))
-            throw new StellarLinkException("This invoice already has a payment in another asset from the same operation. BTCPay Server cannot keep both on one invoice.");
+            throw new StellarLinkException(localizer["This invoice already has a payment in another asset from the same operation. BTCPay Server cannot keep both on one invoice."]);
     }
 
     // Another store's invoice only counts for a payment to the address of this store (toThisStore), so a merchant
@@ -232,9 +236,9 @@ public class StellarPaymentLinkService(
         if (recordedOn is null)
             return;
         if ((await invoiceRepository.GetInvoice(recordedOn))?.StoreId == storeId)
-            throw new StellarLinkException($"This payment is already recorded on invoice {recordedOn}.") { AlreadyOnInvoiceId = recordedOn };
+            throw new StellarLinkException(localizer["This payment is already recorded on invoice {0}.", recordedOn]) { AlreadyOnInvoiceId = recordedOn };
         if (toThisStore)
-            throw new StellarLinkException("This payment is already recorded on this server.");
+            throw new StellarLinkException(localizer["This payment is already recorded on this server."]);
     }
 
     // Null when Horizon does not have it, or when it is not a successful payment in this asset to this address.
@@ -254,7 +258,7 @@ public class StellarPaymentLinkService(
         catch (System.FormatException e)
         {
             logger.LogWarning("Tillstone: could not read operation {OperationId}: {Error}", operationId, e.Message);
-            throw new StellarLinkException("Tillstone cannot read this payment. Check it by hand.");
+            throw new StellarLinkException(localizer["Tillstone cannot read this payment. Check it by hand."]);
         }
         if (received is null)
             return null;
@@ -292,7 +296,7 @@ public class StellarPaymentLinkService(
         return payments.Select(p => Explain(storeId, address, p, byMemo)).ToList();
     }
 
-    private static StellarUnlinkedPayment Explain(string storeId, string address, StellarReceivedPayment received,
+    private StellarUnlinkedPayment Explain(string storeId, string address, StellarReceivedPayment received,
         Dictionary<(string Memo, string PaymentMethodId), InvoiceEntity> byMemo)
     {
         var code = received.Asset.Code;
@@ -305,23 +309,23 @@ public class StellarPaymentLinkService(
         // Anyone can fill in any address in their own store, also the address of another store. Without this
         // check they could take a payment there before the listener records it on the right invoice.
         if (isExpected && match.StoreId != storeId)
-            return new StellarUnlinkedPayment(received, "The memo matches no invoice of this store. It can belong to another store with the same address, so this payment cannot be linked here.", null, false);
+            return new StellarUnlinkedPayment(received, localizer["The memo matches no invoice of this store. It can belong to another store with the same address, so this payment cannot be linked here."], null, false);
         if (received.Transfers > 1)
-            return new StellarUnlinkedPayment(received, $"Paid by a contract that made {received.Transfers} {code} transfers to you in one operation. BTCPay Server keeps one payment per operation, so this one cannot be linked.", own?.Id, false);
+            return new StellarUnlinkedPayment(received, localizer["Paid by a contract that made {0} {1} transfers to you in one operation. BTCPay Server keeps one payment per operation, so this one cannot be linked.", received.Transfers, code], own?.Id, false);
 
         var reason = own is null
             ? problem switch
             {
-                null => "The memo matches no invoice of this store.",
-                "no memo" => "No memo.",
-                _ => $"The memo has a type that Tillstone does not use ({received.Payment.MemoType})."
+                null => localizer["The memo matches no invoice of this store."],
+                "no memo" => localizer["No memo."],
+                _ => localizer["The memo has a type that Tillstone does not use ({0}).", received.Payment.MemoType]
             }
-            : match?.StoreId != storeId ? $"The memo is from invoice {own.Id}, but that invoice cannot be paid in {code}."
-            : !isExpected ? $"The memo is from invoice {own.Id}, but that invoice expects the payment on another address."
-            : received.ThroughContract ? $"The memo is from invoice {own.Id}."
-            : $"The memo is from invoice {own.Id}. Tillstone normally records this payment by itself, so wait a few minutes first.";
+            : match?.StoreId != storeId ? localizer["The memo is from invoice {0}, but that invoice cannot be paid in {1}.", own.Id, code]
+            : !isExpected ? localizer["The memo is from invoice {0}, but that invoice expects the payment on another address.", own.Id]
+            : received.ThroughContract ? localizer["The memo is from invoice {0}.", own.Id]
+            : localizer["The memo is from invoice {0}. Tillstone normally records this payment by itself, so wait a few minutes first.", own.Id];
         if (received.ThroughContract)
-            reason = $"Paid by a contract, and Tillstone does not record those by itself. {reason}";
+            reason = localizer["Paid by a contract, and Tillstone does not record those by itself. {0}", reason];
         return new StellarUnlinkedPayment(received, reason, own?.Id, true);
     }
 
@@ -341,8 +345,8 @@ public class StellarPaymentLinkService(
         {
             logger.LogWarning("Tillstone: could not read payments from Stellar for a merchant: {Error}", e.Message);
             throw new StellarLinkException(e is TooManyRequestsException
-                ? "Stellar gets too many requests from this server. Wait a few minutes and try again."
-                : "Could not reach Stellar. Try again in a minute.");
+                ? localizer["Stellar gets too many requests from this server. Wait a few minutes and try again."]
+                : localizer["Could not reach Stellar. Try again in a minute."]);
         }
     }
 }

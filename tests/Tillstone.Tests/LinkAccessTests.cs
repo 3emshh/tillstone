@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -44,8 +45,9 @@ public class LinkAccessTests : IAsyncLifetime
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddRateLimits();
+        builder.Services.AddSingleton<IStringLocalizer>(NullStringLocalizer.Instance);
         // No payment method has an address and no id is a real one, so nothing here needs a database or Horizon.
-        builder.Services.AddSingleton(new StellarPaymentLinkService(null!, new([]), null!, StellarNetwork.Testnet, null!, NullLogger<StellarPaymentLinkService>.Instance));
+        builder.Services.AddSingleton(new StellarPaymentLinkService(null!, new([]), null!, StellarNetwork.Testnet, null!, NullStringLocalizer.Instance, NullLogger<StellarPaymentLinkService>.Instance));
         builder.Services.AddControllersWithViews().ConfigureApplicationPartManager(parts =>
         {
             parts.ApplicationParts.Clear();

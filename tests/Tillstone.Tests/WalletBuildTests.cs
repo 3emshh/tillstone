@@ -1,4 +1,5 @@
 using BTCPayServer.Services.Invoices;
+using BTCPayServer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,7 +39,7 @@ public class WalletBuildTests(ListenerDatabase database)
         var rateLimits = new ServiceCollection().AddRateLimits().BuildServiceProvider();
         new Plugin().Execute(null!, rateLimits);
         var controller = new UIStellarWalletController(invoices, Network, new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(horizon)),
-            rateLimits.GetRequiredService<IRateLimitService>())
+            rateLimits.GetRequiredService<IRateLimitService>(), NullStringLocalizer.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -66,7 +67,7 @@ public class WalletBuildTests(ListenerDatabase database)
 
         var (status, answer, memo) = await Build(code);
 
-        Assert.Equal((200, $"10 {code}"), (status, answer.Value<string>("paysWith")));
+        Assert.Equal((200, $"Approve the payment in your wallet: 10 {code}."), (status, answer.Value<string>("approve")));
         var payment = OperationOf<PaymentOperation>(answer, memo);
         Assert.Equal(($"{code}:{issuer}", 10m, store),
             (payment.Asset.CanonicalName(), RefundRulesTests.Dec(payment.Amount), payment.Destination.AccountId));
@@ -83,7 +84,7 @@ public class WalletBuildTests(ListenerDatabase database)
 
         var (status, answer, memo) = await Build(code);
 
-        Assert.Equal((200, "at most 98.9123143 XLM"), (status, answer.Value<string>("paysWith")));
+        Assert.Equal((200, "Approve the payment in your wallet: at most 98.9123143 XLM."), (status, answer.Value<string>("approve")));
         var payment = OperationOf<PathPaymentStrictReceiveOperation>(answer, memo);
         Assert.Equal(("native", 98.9123143m, $"{code}:{issuer}", 10m, store),
             (payment.SendAsset.CanonicalName(), RefundRulesTests.Dec(payment.SendMax), payment.DestAsset.CanonicalName(),

@@ -4,9 +4,11 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Tasks;
+using BTCPayServer.Filters;
 using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
 using Newtonsoft.Json.Linq;
 using StellarDotnetSdk.Accounts;
 using StellarDotnetSdk.Assets;
@@ -27,9 +29,11 @@ namespace Tillstone.Controllers;
 [AllowAnonymous]
 // Public checkout endpoints without a login, like BTCPay's own invoice status endpoint.
 [IgnoreAntiforgeryToken]
+// Answers in the language of the store, like the checkout page. BTCPay finds the store through the invoice id in the route.
+[Storefront]
 [Route("tillstone/stellar/i/{invoiceId}")]
 public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network, StellarDotnetSdk.Server server,
-    NicolasDorier.RateLimits.IRateLimitService rateLimits) : Controller
+    NicolasDorier.RateLimits.IRateLimitService rateLimits, IStringLocalizer localizer) : Controller
 {
     // The most the customer can pay as network fee, in stroops (0.02 XLM). Stellar charges only what is
     // needed at that moment; the SDK default of 100 can be refused when the network is busy.
@@ -38,7 +42,8 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
     // Limit build and submit, per visitor and for the whole server. See Plugin.Execute for the rates.
     internal const string RateLimitZone = "tillstone-wallet";
     internal const string ServerRateLimitZone = "tillstone-wallet-server";
-    internal const string TooManyAttempts = "Too many attempts, so nothing was sent. Wait a minute and try again.";
+
+    internal static LocalizedString TooManyAttempts(IStringLocalizer localizer) => localizer["Too many attempts, so nothing was sent. Wait a minute and try again."];
 
     public class BuildRequest
     {
@@ -56,17 +61,17 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
     public async Task<IActionResult> Build(string invoiceId, [FromBody] BuildRequest request)
     {
         if (await IsRateLimited())
-            return StatusCode(429, new { error = TooManyAttempts });
+            return Refuse(TooManyAttempts(localizer), 429);
 
         var (asset, prompt, memo, error) = await GetOpenPrompt(invoiceId, request?.PaymentMethodId);
         if (error != null)
-            return BadRequest(new { error });
+            return Refuse(error);
         var from = (request.From ?? "").Trim();
         if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(from))
-            return BadRequest(new { error = "The wallet did not give a valid Stellar address." });
+            return Refuse(localizer["The wallet did not give a valid Stellar address."]);
         var due = prompt.Calculate().Due;
         if (due <= 0)
-            return BadRequest(new { error = "Nothing is due on this invoice." });
+            return Refuse(localizer["Nothing is due on this invoice."]);
 
         AccountResponse account;
         try
@@ -75,22 +80,22 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         }
         catch (HttpResponseException e) when (e.StatusCode == 404)
         {
-            return BadRequest(new { error = $"This wallet account does not exist on Stellar {network.Name}." });
+            return Refuse(localizer["This wallet account does not exist on Stellar {0}.", network.Name]);
         }
         catch (Exception)
         {
-            return BadRequest(new { error = "Could not reach Stellar to prepare the payment. Try again." });
+            return Refuse(localizer["Could not reach Stellar to prepare the payment. Try again."]);
         }
 
         var amount = Format(due);
         var destination = KeyPair.FromAccountId(prompt.Destination);
         var destAsset = ToSdkAsset(asset);
         Operation operation;
-        string paysWith;
+        LocalizedString approve;
         if (asset.Issuer.Length == 0 || HoldsEnough(account, asset, due))
         {
             operation = new PaymentOperation(destination, destAsset, amount);
-            paysWith = $"{amount} {asset.Code}";
+            approve = localizer["Approve the payment in your wallet: {0}.", $"{amount} {asset.Code}"];
         }
         else
         {
@@ -106,17 +111,17 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
             }
             catch (Exception)
             {
-                return BadRequest(new { error = "Could not reach Stellar to find an XLM price. Try again." });
+                return Refuse(localizer["Could not reach Stellar to find an XLM price. Try again."]);
             }
             var best = paths.Records
                 .OrderBy(p => decimal.Parse(p.SourceAmount, CultureInfo.InvariantCulture))
                 .FirstOrDefault();
             if (best is null)
-                return BadRequest(new { error = $"To pay this invoice you need {amount} {asset.Code}. Your wallet has less, and Stellar cannot convert XLM to {asset.Code} right now." });
+                return Refuse(localizer["To pay this invoice you need {0}. Your wallet has less, and Stellar cannot convert XLM to {1} right now.", $"{amount} {asset.Code}", asset.Code]);
             // Allow 2% price movement between now and the moment the customer signs.
             var sendMax = Format(RoundUp(decimal.Parse(best.SourceAmount, CultureInfo.InvariantCulture) * 1.02m));
             operation = new PathPaymentStrictReceiveOperation(new AssetTypeNative(), sendMax, destination, destAsset, amount, best.Path.ToArray());
-            paysWith = $"at most {sendMax} XLM";
+            approve = localizer["Approve the payment in your wallet: at most {0}.", $"{sendMax} XLM"];
         }
 
         var transaction = new TransactionBuilder(account)
@@ -125,18 +130,18 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
             .AddMemo(Memo.Text(memo))
             .AddTimeBounds(new TimeBounds(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300))
             .Build();
-        return Ok(new { xdr = transaction.ToUnsignedEnvelopeXdrBase64(), networkPassphrase = network.Passphrase, paysWith });
+        return Ok(new { xdr = transaction.ToUnsignedEnvelopeXdrBase64(), networkPassphrase = network.Passphrase, approve = approve.Value });
     }
 
     [HttpPost("submit")]
     public async Task<IActionResult> Submit(string invoiceId, [FromBody] SubmitRequest request)
     {
         if (await IsRateLimited())
-            return StatusCode(429, new { error = TooManyAttempts });
+            return Refuse(TooManyAttempts(localizer), 429);
 
         var (asset, prompt, memo, error) = await GetOpenPrompt(invoiceId, request?.PaymentMethodId);
         if (error != null)
-            return BadRequest(new { error });
+            return Refuse(error);
         Transaction transaction;
         try
         {
@@ -144,10 +149,10 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         }
         catch (Exception)
         {
-            return BadRequest(new { error = "The signed transaction could not be read." });
+            return Refuse(localizer["The signed transaction could not be read."]);
         }
         if (!IsPaymentFor(transaction, prompt.Destination, ToSdkAsset(asset), memo))
-            return BadRequest(new { error = "This transaction is not the payment for this invoice." });
+            return Refuse(localizer["This transaction is not the payment for this invoice."]);
 
         SubmitTransactionResponse result;
         try
@@ -156,18 +161,24 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         }
         catch (Exception)
         {
-            return BadRequest(new { error = "Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet." });
+            return Refuse(localizer["Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet."]);
         }
         if (result is { IsSuccess: true })
             return Ok(new { hash = result.Hash });
-        return BadRequest(new { error = $"Stellar refused the payment ({RefusalReason(result)})." });
+        var codes = RefusalCodes(result);
+        return Refuse(string.IsNullOrEmpty(codes)
+            ? localizer["Stellar refused the payment (unknown error)."]
+            : localizer["Stellar refused the payment ({0}).", codes]);
     }
 
-    internal static string RefusalReason(SubmitTransactionResponse result)
+    private ObjectResult Refuse(LocalizedString error, int status = 400) => StatusCode(status, new { error = error.Value });
+
+    // For example "tx_failed, op_underfunded". Null or empty when Stellar did not say why.
+    internal static string RefusalCodes(SubmitTransactionResponse result)
     {
         var codes = result?.SubmitTransactionResponseExtras?.ExtrasResultCodes;
         return codes is null
-            ? "unknown error"
+            ? null
             : string.Join(", ", new[] { codes.TransactionResultCode }
                 .Concat(codes.OperationsResultCodes ?? new())
                 .Where(c => !string.IsNullOrEmpty(c)));
@@ -220,19 +231,19 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
             : address.ToString();
     }
 
-    private async Task<(StellarAsset Asset, PaymentPrompt Prompt, string Memo, string Error)> GetOpenPrompt(
+    private async Task<(StellarAsset Asset, PaymentPrompt Prompt, string Memo, LocalizedString Error)> GetOpenPrompt(
         string invoiceId, string paymentMethodId)
     {
         var asset = network.Assets.FirstOrDefault(a => a.PaymentMethodId.ToString() == paymentMethodId);
         if (asset is null)
-            return (null, null, null, "Unknown Stellar payment method.");
+            return (null, null, null, localizer["Unknown Stellar payment method."]);
         var invoice = await invoiceRepository.GetInvoice(invoiceId);
         if (invoice is null || invoice.Status != BTCPayServer.Client.Models.InvoiceStatus.New)
-            return (null, null, null, "This invoice is not open for payment.");
+            return (null, null, null, localizer["This invoice is not open for payment."]);
         var prompt = invoice.GetPaymentPrompt(asset.PaymentMethodId);
         var memo = prompt?.Details?.Value<string>("memo");
         if (prompt is null || string.IsNullOrEmpty(prompt.Destination) || string.IsNullOrEmpty(memo))
-            return (null, null, null, $"This invoice cannot be paid in {asset.Code} on Stellar.");
+            return (null, null, null, localizer["This invoice cannot be paid in {0} on Stellar.", asset.Code]);
         return (asset, prompt, memo, null);
     }
 

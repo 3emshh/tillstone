@@ -42,7 +42,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
             stores = new StoreRepository(database.Tester.CreateContextFactory(), new JsonSerializerSettings(), database.Tester.CreateEventAggregator(), null!);
         }
         controller = new UIStellarStoreController(stores!, handlers,
-            Network, new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(horizon)))
+            Network, new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(horizon)), NullStringLocalizer.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
             TempData = new TempDataDictionary(new DefaultHttpContext(), new NoTempData())

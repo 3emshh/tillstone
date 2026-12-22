@@ -5,5 +5,8 @@
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 @addTagHelper *, BTCPayServer
 @addTagHelper *, BTCPayServer.Abstractions
+@inject Microsoft.Extensions.Localization.IStringLocalizer StringLocalizer
+@inject Microsoft.AspNetCore.Mvc.Localization.ViewLocalizer ViewLocalizer
+@inject BTCPayServer.Abstractions.Services.Safe Safe
 
 @namespace Tillstone.Views

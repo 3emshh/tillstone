@@ -1,50 +1,66 @@
 @model BTCPayServer.Models.InvoicingModels.CheckoutModel
 @inject Tillstone.Payments.StellarNetwork Network
+@{
+    // What the script and the Vue attributes show. The script fills in {0} and {1} itself.
+    var text = new Dictionary<string, string>
+    {
+        ["waiting"] = StringLocalizer["Waiting for your wallet..."],
+        ["sent"] = StringLocalizer["Payment sent"],
+        ["pay"] = StringLocalizer["Pay with Varial"],
+        ["payWithXlm"] = StringLocalizer["No {0}? Varial can pay with XLM if Stellar can convert it, and the store still receives exactly {1} {0}."],
+        ["noAddress"] = StringLocalizer["The wallet did not share an address."],
+        ["notBuilt"] = StringLocalizer["Could not reach the store to prepare the payment. Nothing was sent. Try again."],
+        ["wrongNetwork"] = StringLocalizer["Your wallet is on {0}. Switch it to the network of this store and try again."],
+        ["notApproved"] = StringLocalizer["The payment was not approved in the wallet."],
+        ["unknownResult"] = StringLocalizer["Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet."],
+        ["done"] = StringLocalizer["Payment sent. This page updates as soon as Stellar confirms it."]
+    };
+}
 
 <template id="tillstone-stellar-checkout-body">
     <div class="payment-box">
         @if (Network != Tillstone.Payments.StellarNetwork.Mainnet)
         {
-            <div class="text-center mb-2"><span class="badge text-bg-warning" id="TillstoneTestnetBadge">Stellar testnet: test coins only</span></div>
+            <div class="text-center mb-2"><span class="badge text-bg-warning" id="TillstoneTestnetBadge">@StringLocalizer["Stellar testnet: test coins only"]</span></div>
         }
         <div v-if="model.invoiceBitcoinUrlQR" class="qr-container">
             <div>
                 <qrcode :value="model.invoiceBitcoinUrlQR" tag="div" :options="qrOptions" />
             </div>
         </div>
-        <p class="text-center text-muted small mt-3 mb-0">Scan with a Stellar wallet, or pay by hand with the details below.</p>
+        <p class="text-center text-muted small mt-3 mb-0">@StringLocalizer["Scan with a Stellar wallet, or pay by hand with the details below."]</p>
         <div class="mt-3 text-start">
             <div class="mb-3">
-                <div class="text-muted small mb-1">Address</div>
+                <div class="text-muted small mb-1">@StringLocalizer["Address"]</div>
                 <div class="d-flex align-items-center gap-2">
                     <code class="text-break flex-grow-1" v-text="model.address" id="TillstoneAddress"></code>
-                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.address" aria-label="Copy address">Copy</button>
+                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.address" aria-label="@StringLocalizer["Copy address"]">@StringLocalizer["Copy"]</button>
                 </div>
             </div>
             <div class="mb-3">
-                <div class="text-muted small mb-1">Memo (required)</div>
+                <div class="text-muted small mb-1">@StringLocalizer["Memo (required)"]</div>
                 <div class="d-flex align-items-center gap-2">
                     <code class="text-break flex-grow-1 fs-5" v-text="model.stellarMemo" id="TillstoneMemo"></code>
-                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.stellarMemo" aria-label="Copy memo">Copy</button>
+                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.stellarMemo" aria-label="@StringLocalizer["Copy memo"]">@StringLocalizer["Copy"]</button>
                 </div>
             </div>
             <div v-if="!model.isUnsetTopUp" class="mb-0">
-                <div class="text-muted small mb-1">Amount</div>
+                <div class="text-muted small mb-1">@StringLocalizer["Amount"]</div>
                 <div class="d-flex align-items-center gap-2">
                     <code class="text-break flex-grow-1" v-text="`${model.due} ${model.paymentMethodCurrency}`" id="TillstoneAmount"></code>
-                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.due" aria-label="Copy amount">Copy</button>
+                    <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.due" aria-label="@StringLocalizer["Copy amount"]">@StringLocalizer["Copy"]</button>
                 </div>
             </div>
         </div>
         <div class="alert alert-warning small mt-3 mb-0" role="note">
-            Always include the memo. Without it, the payment cannot be matched to this invoice.
+            @StringLocalizer["Always include the memo. Without it, the payment cannot be matched to this invoice."]
         </div>
         <div v-if="walletAvailable && !model.isUnsetTopUp" class="mt-3">
-            <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy || walletPaid" v-on:click="payWithWallet" v-text="walletBusy ? 'Waiting for your wallet...' : walletPaid ? 'Payment sent' : 'Pay with Varial'"></button>
-            <p v-if="model.paymentMethodCurrency !== 'XLM'" class="small text-center text-muted mt-2 mb-0" id="TillstonePayWithXlmHint" v-text="`No ${model.paymentMethodCurrency}? Varial can pay with XLM if Stellar can convert it, and the store still receives exactly ${model.due} ${model.paymentMethodCurrency}.`"></p>
+            <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy || walletPaid" v-on:click="payWithWallet" v-text="walletBusy ? text.waiting : walletPaid ? text.sent : text.pay"></button>
+            <p v-if="model.paymentMethodCurrency !== 'XLM'" class="small text-center text-muted mt-2 mb-0" id="TillstonePayWithXlmHint" v-text="fill(text.payWithXlm, model.paymentMethodCurrency, model.due)"></p>
             <p v-if="walletMessage" class="small text-center mt-2 mb-0" :class="walletError ? 'text-danger' : 'text-muted'" v-text="walletMessage" id="TillstoneWalletMessage"></p>
         </div>
-        <a v-if="model.invoiceBitcoinUrl" class="btn rounded-pill w-100" :class="walletAvailable && !model.isUnsetTopUp ? 'btn-secondary mt-2' : 'btn-primary mt-3'" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">Open in wallet</a>
+        <a v-if="model.invoiceBitcoinUrl" class="btn rounded-pill w-100" :class="walletAvailable && !model.isUnsetTopUp ? 'btn-secondary mt-2' : 'btn-primary mt-3'" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">@StringLocalizer["Open in your wallet"]</a>
     </div>
 </template>
 
@@ -56,16 +72,23 @@
         // Outside the component, because Vue makes a new one when the customer switches to another payment method and back.
         let paymentSent = false;
         const walletApiBase = "@Url.Content("~/tillstone/stellar/i/")";
+        const text = @Safe.Json(text);
+        const fill = (sentence, ...values) => sentence.replace(/\{(\d+)\}/g, (_, i) => values[i]);
 
-        async function postJson(url, body) {
-            const response = await fetch(url, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(body)
-            });
-            const data = await response.json().catch(() => ({}));
+        async function postJson(url, body, failure) {
+            let response, data;
+            try {
+                response = await fetch(url, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                });
+                data = await response.json();
+            } catch (e) {
+                throw new Error(failure);
+            }
             if (!response.ok)
-                throw new Error(data.error || `Request failed (${response.status}).`);
+                throw new Error(data.error || failure);
             return data;
         }
 
@@ -76,7 +99,7 @@
                 qrcode: VueQrcode
             },
             data() {
-                return { walletAvailable: false, walletBusy: false, walletMessage: "", walletError: false, walletPaid: paymentSent };
+                return { text, walletAvailable: false, walletBusy: false, walletMessage: "", walletError: false, walletPaid: paymentSent };
             },
             async mounted() {
                 // Show the button only when the Varial (formerly Freighter) extension answers.
@@ -91,6 +114,7 @@
                 }
             },
             methods: {
+                fill,
                 async payWithWallet() {
                     const api = window.freighterApi;
                     const url = walletApiBase + encodeURIComponent(this.model.invoiceId);
@@ -101,19 +125,19 @@
                     try {
                         const access = await api.requestAccess();
                         if (access.error || !access.address)
-                            throw new Error((access.error && access.error.message) || "The wallet did not share an address.");
-                        const build = await postJson(url + "/build", { paymentMethodId, from: access.address });
+                            throw new Error((access.error && access.error.message) || text.noAddress);
+                        const build = await postJson(url + "/build", { paymentMethodId, from: access.address }, text.notBuilt);
                         const details = await api.getNetworkDetails();
                         if (!details.error && details.networkPassphrase && details.networkPassphrase !== build.networkPassphrase)
-                            throw new Error(`Your wallet is on ${details.network}. Switch it to the network of this store and try again.`);
-                        this.walletMessage = `Approve the payment in your wallet: ${build.paysWith}.`;
+                            throw new Error(fill(text.wrongNetwork, details.network));
+                        this.walletMessage = build.approve;
                         const signed = await api.signTransaction(build.xdr, { networkPassphrase: build.networkPassphrase, address: access.address });
                         if (signed.error || !signed.signedTxXdr)
-                            throw new Error((signed.error && signed.error.message) || "The payment was not approved in the wallet.");
-                        await postJson(url + "/submit", { paymentMethodId, xdr: signed.signedTxXdr });
+                            throw new Error((signed.error && signed.error.message) || text.notApproved);
+                        await postJson(url + "/submit", { paymentMethodId, xdr: signed.signedTxXdr }, text.unknownResult);
                         // Until the listener has seen this payment, the server would build the same payment again.
                         this.walletPaid = paymentSent = true;
-                        this.walletMessage = "Payment sent. This page updates as soon as Stellar confirms it.";
+                        this.walletMessage = text.done;
                     } catch (e) {
                         this.walletError = true;
                         this.walletMessage = e.message;

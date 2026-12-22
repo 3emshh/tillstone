@@ -121,7 +121,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
             ("3", $"The memo is from invoice {elsewhere.Id}, but that invoice expects the payment on another address.", true),
             ("2", "The memo matches no invoice of this store.", true),
             ("1", "No memo.", true)
-        ], list.Page.Payments.OrderByDescending(p => p.Received.Payment.Amount).Select(p => (Text(p), p.Reason, p.CanLink)));
+        ], list.Page.Payments.OrderByDescending(p => p.Received.Payment.Amount).Select(p => (Text(p), p.Reason.Value, p.CanLink)));
         Assert.Equal(["10", "11"], list.Page.Payments.Take(2).Select(Text).Order());
         Assert.Equal("9", Text(list.Page.Payments[2])); // the newest ones first
         Assert.Null(list.Page.Older);
@@ -470,7 +470,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
 
         var shown = Assert.Single((await GetPage()).Payments);
 
-        Assert.Equal((reason, null, false), (shown.Reason, shown.InvoiceId, shown.CanLink));
+        Assert.Equal((reason, null, false), (shown.Reason.Value, shown.InvoiceId, shown.CanLink));
         await AssertRefused(Id, invoice.Id, reason);
     }
 
@@ -790,7 +790,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         Assert.True(Details(Assert.Single(await PaymentsOf(inXlm))).LinkedByHand);
 
         // The address of a contract is not filled in: a refund cannot be sent there.
-        var controller = new UIStellarRefundController(refunds, new TransactionLinkProviders([], null!), rateLimits) { ControllerContext = CreateContext("user") };
+        var controller = new UIStellarRefundController(refunds, new TransactionLinkProviders([], null!), rateLimits, NullStringLocalizer.Instance) { ControllerContext = CreateContext("user") };
         Assert.Equal("", Assert.IsType<StellarRefundViewModel>(Assert.IsType<ViewResult>(await controller.Refund(store.Id, inXlm.Id, Id)).Model).From);
     }
 
@@ -803,7 +803,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         SetAddresses(address, address, address);
 
         var shown = Assert.Single((await GetPage()).Payments);
-        Assert.Equal((Eurc, "10", "No memo.", true), (shown.Received.Asset, Text(shown), shown.Reason, shown.CanLink));
+        Assert.Equal((Eurc, "10", "No memo.", true), (shown.Received.Asset, Text(shown), shown.Reason.Value, shown.CanLink));
         var suggestion = Assert.Single((await Choose(Id, asset: Eurc)).Suggestions);
         Assert.Equal((invoice.Id, "EUR", 10m), (suggestion.Invoice.Id, suggestion.Invoice.Currency, suggestion.Due));
 
@@ -828,7 +828,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     // Helpers
 
     private StellarRefundService CreateRefunds(FakeRefundHorizon refundHorizon) => new(new StellarRefundStore(invoices), handlers, Network,
-        new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(refundHorizon)), new MemoryCache(new MemoryCacheOptions()), NullLogger<StellarRefundService>.Instance);
+        new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(refundHorizon)), new MemoryCache(new MemoryCacheOptions()), NullStringLocalizer.Instance, NullLogger<StellarRefundService>.Instance);
 
     // Signs and sends a refund of the payment with this Id. Returns what the merchant sends.
     private async Task<string> Refund(StellarRefundService refunds, InvoiceEntity invoice, KeyPair merchant, KeyPair customer, decimal amount)
@@ -900,7 +900,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     private StellarPaymentRecorder CreateRecorder() => new(invoices, CreatePaymentService(), handlers, events, NullLogger<StellarPaymentRecorder>.Instance);
 
     private StellarPaymentLinkService CreateService(double statusTimeout = 3) =>
-        new(invoices, handlers, CreateRecorder(), Network, new HorizonClient(new HttpClient(horizon), Network.HorizonUrl), NullLogger<StellarPaymentLinkService>.Instance)
+        new(invoices, handlers, CreateRecorder(), Network, new HorizonClient(new HttpClient(horizon), Network.HorizonUrl), NullStringLocalizer.Instance, NullLogger<StellarPaymentLinkService>.Instance)
         {
             HorizonTimeout = TimeSpan.FromSeconds(1),
             StatusTimeout = TimeSpan.FromSeconds(statusTimeout)
@@ -921,7 +921,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     }
 
     private UIStellarPaymentsController CreateController(StellarPaymentLinkService? service = null, string? user = null, StoreData? from = null) =>
-        new(service ?? CreateService(), rateLimits)
+        new(service ?? CreateService(), rateLimits, NullStringLocalizer.Instance)
         {
             ControllerContext = CreateContext(user ?? "user", from),
             TempData = new TempDataDictionary(new DefaultHttpContext(), new NoTempData())

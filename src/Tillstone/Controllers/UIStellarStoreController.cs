@@ -12,6 +12,7 @@ using BTCPayServer.Services.Invoices;
 using BTCPayServer.Services.Stores;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
 using Tillstone.Payments;
 using Tillstone.Services;
 
@@ -21,7 +22,8 @@ namespace Tillstone.Controllers;
 [Route("stores/{storeId}/tillstone/stellar")]
 [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [Authorize(Policy = Policies.CanModifyStoreSettings, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
-public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network, StellarDotnetSdk.Server server) : Controller
+public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network, StellarDotnetSdk.Server server,
+    IStringLocalizer localizer) : Controller
 {
     [HttpGet("")]
     public async Task<IActionResult> Settings(string storeId)
@@ -44,7 +46,7 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         var store = HttpContext.GetStoreData();
         vm.Address = (vm.Address ?? "").Trim();
         vm.Assets = LoadAssets(store, vm.Assets);
-        var error = StellarAddress.Validate(vm.Address);
+        var error = StellarAddress.Validate(vm.Address, localizer);
         if (error != null)
         {
             if (StellarAddress.LooksLikeSecretKey(vm.Address))
@@ -65,10 +67,10 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         {
             var (asset, code) = (vm.Assets[i], vm.Assets[i].Code);
             if (asset.Enabled && asset.Asset.Issuer.Length > 0 && (vm.AccountFound == false || asset.HasTrustline == false))
-                ModelState.AddModelError($"{nameof(vm.Assets)}[{i}].{nameof(asset.Enabled)}", $"Not saved: this account cannot receive {code} yet. Add the {code} trustline first, or turn {code} off.");
+                ModelState.AddModelError($"{nameof(vm.Assets)}[{i}].{nameof(asset.Enabled)}", localizer["Not saved: this account cannot receive {0} yet. Add the {0} trustline first, or turn {0} off.", code]);
         }
         if (vm.AddressesDiffer && !vm.ReplaceAllAddresses)
-            ModelState.AddModelError(nameof(vm.ReplaceAllAddresses), "Not saved: your assets have different addresses now. Turn this on to use one address for all of them.");
+            ModelState.AddModelError(nameof(vm.ReplaceAllAddresses), localizer["Not saved: your assets have different addresses now. Turn this on to use one address for all of them."]);
         if (!ModelState.IsValid)
             return View("StellarSettings", vm);
 
@@ -85,7 +87,7 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         TempData.SetStatusMessageModel(new StatusMessageModel
         {
             Severity = StatusMessageModel.StatusSeverity.Success,
-            Message = "Stellar settings saved."
+            Message = localizer["Stellar settings saved."]
         });
         return RedirectToAction(nameof(Settings), new { storeId });
     }

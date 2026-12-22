@@ -11,26 +11,26 @@
 
 <div class="row">
     <div class="col-xl-8 col-xxl-constrain">
-        <p>Customers pay straight into your own Stellar account. Tillstone never asks for or stores a secret key. Every invoice gets its own memo, so all invoices can share this one address.</p>
+        <p>@StringLocalizer["Customers pay straight into your own Stellar account. Tillstone never asks for or stores a secret key. Every invoice gets its own memo, so all invoices can share this one address."]</p>
         @if (Network == Tillstone.Payments.StellarNetwork.Mainnet)
         {
-            <div class="alert alert-warning" role="note" id="TillstoneNetworkNote">Stellar <strong>mainnet</strong>: these are real payments. Tillstone is a hackathon build and has not had a security review yet.</div>
+            <div class="alert alert-warning" role="note" id="TillstoneNetworkNote">@ViewLocalizer["Stellar <strong>mainnet</strong>: these are real payments. Tillstone is a hackathon build and has not had a security review yet."]</div>
         }
         else
         {
-            <div class="alert alert-warning" role="note" id="TillstoneNetworkNote">This BTCPay Server runs on a test network, so Tillstone uses Stellar <strong>testnet</strong>. Test coins only.</div>
+            <div class="alert alert-warning" role="note" id="TillstoneNetworkNote">@ViewLocalizer["This BTCPay Server runs on a test network, so Tillstone uses Stellar <strong>testnet</strong>. Test coins only."]</div>
         }
         @if (Model.AddressesDiffer)
         {
             <div class="alert alert-warning" role="note" id="TillstoneOtherAddresses">
-                Your assets do not all have the same address now:
+                @StringLocalizer["Your assets do not all have the same address now:"]
                 <ul class="mb-2">
                     @foreach (var asset in Model.Assets.Where(a => a.SavedAddress != null))
                     {
                         <li>@asset.Code: <span class="font-monospace text-break">@asset.SavedAddress</span></li>
                     }
                 </ul>
-                This page has one address for all assets, so saving it replaces them all.
+                @StringLocalizer["This page has one address for all assets, so saving it replaces them all."]
             </div>
         }
         <form method="post">
@@ -38,19 +38,19 @@
                 <label asp-for="Address" class="form-label"></label>
                 <input asp-for="Address" class="form-control font-monospace" placeholder="G..." autocomplete="off" spellcheck="false" />
                 <span asp-validation-for="Address" class="text-danger"></span>
-                <div class="form-text">Your public address. Never paste a secret key (those start with S).</div>
+                <div class="form-text">@StringLocalizer["Your public address. Never paste a secret key (those start with S)."]</div>
             </div>
             @if (Model.AccountFound == true)
             {
-                <p class="text-success" id="TillstoneAccountFound">This account exists on Stellar @Network.Name.</p>
+                <p class="text-success" id="TillstoneAccountFound">@StringLocalizer["This account exists on Stellar {0}.", Network.Name]</p>
             }
             else if (Model.AccountFound == false)
             {
-                <p class="text-danger" id="TillstoneAccountMissing">This account was not found on Stellar @Network.Name. It has to exist (be funded) before it can receive payments.</p>
+                <p class="text-danger" id="TillstoneAccountMissing">@StringLocalizer["This account was not found on Stellar {0}. It has to exist (be funded) before it can receive payments.", Network.Name]</p>
             }
             else if (Model.AccountCheckFailed)
             {
-                <p class="text-warning" id="TillstoneAccountCheckFailed">Could not reach Stellar @Network.Name to check this account. Try again later.</p>
+                <p class="text-warning" id="TillstoneAccountCheckFailed">@StringLocalizer["Could not reach Stellar {0} to check this account. Try again later.", Network.Name]</p>
             }
             @for (var i = 0; i < Model.Assets.Count; i++)
             {
@@ -58,16 +58,16 @@
                 <input type="hidden" name="Assets[@i].Code" value="@code" />
                 <div class="d-flex align-items-center mb-2">
                     <input asp-for="Assets[i].Enabled" id="TillstoneAccept@(code)" type="checkbox" class="btcpay-toggle me-3" />
-                    <label for="TillstoneAccept@(code)" class="form-check-label">Accept @code@(asset.Issuer.Length > 0 ? " (Circle)" : "")</label>
+                    <label for="TillstoneAccept@(code)" class="form-check-label">@StringLocalizer["Accept {0}", asset.Issuer.Length > 0 ? $"{code} (Circle)" : code]</label>
                 </div>
                 <span asp-validation-for="Assets[i].Enabled" class="text-danger"></span>
                 @if (Model.Assets[i].HasTrustline == true)
                 {
-                    <p class="text-success small mb-4" id="TillstoneReady@(code)">This account can receive @code.</p>
+                    <p class="text-success small mb-4" id="TillstoneReady@(code)">@StringLocalizer["This account can receive {0}.", code]</p>
                 }
                 else if (Model.Assets[i].HasTrustline == false)
                 {
-                    <p class="text-warning small text-break mb-4" id="TillstoneNoTrustline@(code)">This account cannot receive @code yet. Add a trustline in your wallet for asset @code, issuer @asset.Issuer.</p>
+                    <p class="text-warning small text-break mb-4" id="TillstoneNoTrustline@(code)">@StringLocalizer["This account cannot receive {0} yet. Add a trustline in your wallet for asset {0}, issuer {1}.", code, asset.Issuer]</p>
                 }
                 else
                 {
@@ -82,7 +82,7 @@
                 </div>
                 <p class="mb-4"><span asp-validation-for="ReplaceAllAddresses" class="text-danger"></span></p>
             }
-            <button type="submit" class="btn btn-primary" id="SaveStellar">Save</button>
+            <button type="submit" class="btn btn-primary" id="SaveStellar">@StringLocalizer["Save"]</button>
         </form>
     </div>
 </div>

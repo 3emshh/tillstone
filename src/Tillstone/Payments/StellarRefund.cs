@@ -27,7 +27,13 @@ public class StellarRefund
     public string Address { get; set; } = "";
 
     // Set when the customer gets another asset than the store sends, for example "at least 8.8663365 XLM".
+    // Saved like that in every language, because the next person to open the page can have another one.
     public string Receives { get; set; } = "";
+
+    // The amount in Receives, for example "8.8663365 XLM".
+    [JsonIgnore]
+    public string MinimumReceived => Receives.StartsWith(AtLeast, StringComparison.Ordinal) ? Receives[AtLeast.Length..] : Receives;
+    internal const string AtLeast = "at least ";
 
     // Unix time: BTCPay writes the dates in a payment that way and could not read them back without this converter.
     [JsonConverter(typeof(DateTimeToUnixTimeConverter))]

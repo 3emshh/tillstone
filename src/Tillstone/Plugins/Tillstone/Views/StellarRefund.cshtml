@@ -5,12 +5,26 @@
 @model StellarRefundViewModel
 @inject StellarNetwork Network
 @{
-    ViewData.SetLayoutModel(new LayoutModel("Invoices", "Refund a Stellar payment"));
+    ViewData.SetLayoutModel(new LayoutModel("Invoices", StringLocalizer["Refund a Stellar payment"]));
     ViewData.SetBreadcrumbs([
-        new("Invoices", Url.Action("ListInvoices", "UIInvoice", new { area = "", storeId = Model.StoreId })),
+        new(StringLocalizer["Invoices"], Url.Action("ListInvoices", "UIInvoice", new { area = "", storeId = Model.StoreId })),
         new(Model.InvoiceId, Url.Action("Invoice", "UIInvoice", new { area = "", invoiceId = Model.InvoiceId })),
-        new("Refund", Active: true)
+        new(StringLocalizer["Refund"], Active: true)
     ]);
+    // What the script shows. It fills in {0} itself.
+    var text = new Dictionary<string, string>
+    {
+        ["connecting"] = StringLocalizer["Connecting to your wallet..."],
+        ["noAddress"] = StringLocalizer["The wallet did not share an address."],
+        ["notBuilt"] = StringLocalizer["The refund could not be prepared. Nothing was sent. Reload this page and try again."],
+        ["wrongNetwork"] = StringLocalizer["Your wallet is on {0}. Switch it to the network of this store and try again."],
+        ["noMemo"] = StringLocalizer["none"],
+        ["secretKey"] = StringLocalizer["That looked like a secret key, so it was removed and not sent. Never paste a secret key here. A Stellar address starts with G."],
+        ["approve"] = StringLocalizer["Approve the refund in your wallet."],
+        ["notApproved"] = StringLocalizer["The refund was not approved in the wallet."],
+        ["sending"] = StringLocalizer["Sending the refund..."],
+        ["unknownResult"] = StringLocalizer["The result of this refund is not known. Reload this page and check the list of refunds before you try again."]
+    };
 }
 
 @section PageFootContent {
@@ -28,12 +42,12 @@
             const reviewButton = byId("TillstoneRefundContinue");
             const signButton = byId("TillstoneRefundSign");
             const backButton = byId("TillstoneRefundBack");
-            const unknownResult = "The result of this refund is not known. Reload this page and check the list of refunds before you try again.";
+            const text = @Safe.Json(text);
             let proposal = null;
 
-            function show(text, isError) {
-                message.textContent = text;
-                message.hidden = !text;
+            function show(sentence, isError) {
+                message.textContent = sentence;
+                message.hidden = !sentence;
                 message.className = isError ? "text-danger" : "text-muted";
             }
 
@@ -63,7 +77,7 @@
                     return false;
                 input.value = "";
                 input.focus();
-                show("That looked like a secret key, so it was removed and not sent. Never paste a secret key here. A Stellar address starts with G.", true);
+                show(text.secretKey, true);
                 return true;
             }
 
@@ -79,26 +93,26 @@
                 if (removeSecretKey(address) || removeSecretKey(memo))
                     return;
                 reviewButton.disabled = true;
-                show("Connecting to your wallet...");
+                show(text.connecting);
                 try {
                     const access = await api.requestAccess();
                     if (access.error || !access.address)
-                        throw new Error((access.error && access.error.message) || "The wallet did not share an address.");
+                        throw new Error((access.error && access.error.message) || text.noAddress);
                     const built = await postJson("build", {
                         from: access.address,
                         address: address.value,
                         amount: byId("Amount").value,
                         memoType: byId("MemoType").value,
                         memo: memo.value
-                    }, "The refund could not be prepared. Nothing was sent. Reload this page and try again.");
+                    }, text.notBuilt);
                     const details = await api.getNetworkDetails();
                     if (!details.error && details.networkPassphrase && details.networkPassphrase !== built.networkPassphrase)
-                        throw new Error(`Your wallet is on ${details.network}. Switch it to the network of this store and try again.`);
+                        throw new Error(text.wrongNetwork.replace("{0}", () => details.network));
                     proposal = built;
                     byId("TillstoneRefundSends").textContent = built.sends;
                     byId("TillstoneRefundReceives").textContent = built.receives;
                     byId("TillstoneRefundTo").textContent = built.address;
-                    byId("TillstoneRefundMemo").textContent = built.memo || "none";
+                    byId("TillstoneRefundMemo").textContent = built.memo || text.noMemo;
                     byId("TillstoneRefundFrom").textContent = built.from;
                     byId("TillstoneRefundFee").textContent = built.fee;
                     const notice = byId("TillstoneRefundNotice");
@@ -122,13 +136,13 @@
 
             signButton.addEventListener("click", async () => {
                 signButton.disabled = backButton.disabled = true;
-                show("Approve the refund in your wallet.");
+                show(text.approve);
                 try {
                     const signed = await api.signTransaction(proposal.xdr, { networkPassphrase: proposal.networkPassphrase, address: proposal.from });
                     if (signed.error || !signed.signedTxXdr)
-                        throw new Error((signed.error && signed.error.message) || "The refund was not approved in the wallet.");
-                    show("Sending the refund...");
-                    await postJson("submit", { xdr: signed.signedTxXdr }, unknownResult);
+                        throw new Error((signed.error && signed.error.message) || text.notApproved);
+                    show(text.sending);
+                    await postJson("submit", { xdr: signed.signedTxXdr }, text.unknownResult);
                     window.location.reload();
                 } catch (e) {
                     show(e.message, true);
@@ -160,17 +174,17 @@
     <div class="col-xl-8 col-xxl-constrain">
         @if (Network != StellarNetwork.Mainnet)
         {
-            <p><span class="badge text-bg-warning">Stellar testnet: test coins only</span></p>
+            <p><span class="badge text-bg-warning">@StringLocalizer["Stellar testnet: test coins only"]</span></p>
         }
         <p id="TillstoneRefundSummary">
-            The customer paid <strong>@Model.Paid @Model.Currency</strong>.
+            @ViewLocalizer["The customer paid <strong>{0}</strong>.", $"{Model.Paid} {Model.Currency}"]
             @if (Model.CanRefund)
             {
-                <span>You can still refund <strong>@Model.Refundable @Model.Currency</strong>.</span>
+                <span>@ViewLocalizer["You can still refund <strong>{0}</strong>.", $"{Model.Refundable} {Model.Currency}"]</span>
             }
             else
             {
-                <span>Nothing is left to refund.</span>
+                <span>@StringLocalizer["Nothing is left to refund."]</span>
             }
         </p>
     </div>
@@ -178,16 +192,16 @@
 
 @if (Model.Refunds.Count > 0)
 {
-    <h5>Refunds of this payment</h5>
+    <h5>@StringLocalizer["Refunds of this payment"]</h5>
     <div class="table-responsive position-relative mb-4">
         <table class="table table-hover mb-0" id="TillstoneRefunds">
             <thead>
             <tr>
-                <th>Date</th>
-                <th>Amount</th>
-                <th>Status</th>
-                <th>To</th>
-                <th>Transaction</th>
+                <th>@StringLocalizer["Date"]</th>
+                <th>@StringLocalizer["Amount"]</th>
+                <th>@StringLocalizer["Status"]</th>
+                <th>@StringLocalizer["To"]</th>
+                <th>@StringLocalizer["Transaction"]</th>
             </tr>
             </thead>
             <tbody>
@@ -197,23 +211,23 @@
                     <td class="text-nowrap">@refund.CreatedAt.ToBrowserDate()</td>
                     <td>
                         <span class="text-nowrap">@UIStellarWalletController.Format(refund.Amount) @refund.Currency</span>
-                        @if (!string.IsNullOrEmpty(refund.Receives))
+                        @if (!string.IsNullOrEmpty(refund.MinimumReceived))
                         {
-                            <div class="text-muted small">customer gets @refund.Receives</div>
+                            <div class="text-muted small">@StringLocalizer["customer gets at least {0}", refund.MinimumReceived]</div>
                         }
                     </td>
                     <td>
                         @if (refund.Status == StellarRefundStatus.Completed)
                         {
-                            <span class="badge text-bg-success">completed</span>
+                            <span class="badge text-bg-success">@StringLocalizer["completed"]</span>
                         }
                         else if (refund.Status == StellarRefundStatus.Failed)
                         {
-                            <span class="badge text-bg-danger">failed</span>
+                            <span class="badge text-bg-danger">@StringLocalizer["failed"]</span>
                         }
                         else
                         {
-                            <span class="badge text-bg-warning">pending</span>
+                            <span class="badge text-bg-warning">@StringLocalizer["pending"]</span>
                         }
                     </td>
                     <td><vc:truncate-center text="@refund.Address" classes="truncate-center-id" /></td>
@@ -225,7 +239,7 @@
     </div>
     @if (Model.Refunds.Any(r => r.Refund.Status == StellarRefundStatus.Pending))
     {
-        <p class="text-muted" id="TillstoneRefundPending">A pending refund may still arrive, so its amount cannot be refunded again yet. This page asks Stellar for the result each time you open it.</p>
+        <p class="text-muted" id="TillstoneRefundPending">@StringLocalizer["A pending refund may still arrive, so its amount cannot be refunded again yet. This page asks Stellar for the result each time you open it."]</p>
     }
 }
 
@@ -234,58 +248,58 @@
         @if (Model.CanRefund)
         {
             <div class="alert alert-warning" role="note" id="TillstoneExchangeWarning">
-                <strong>Did the customer pay from an exchange?</strong> Then ask the customer for the right address and memo first. Money sent back to the address it came from can be lost.
+                <strong>@StringLocalizer["Did the customer pay from an exchange?"]</strong> @StringLocalizer["Then ask the customer for the right address and memo first. Money sent back to the address it came from can be lost."]
             </div>
             <form method="post" id="TillstoneRefundForm" autocomplete="off" data-url="@Url.Action("Refund", "UIStellarRefund", new { area = Plugin.Area, storeId = Model.StoreId, invoiceId = Model.InvoiceId, paymentId = Model.PaymentId })">
                 <fieldset id="TillstoneRefundFields">
                     <div class="form-group">
-                        <label for="Address" class="form-label">Customer's Stellar address</label>
+                        <label for="Address" class="form-label">@StringLocalizer["Customer's Stellar address"]</label>
                         <input id="Address" class="form-control font-monospace" value="@Model.From" placeholder="G..." spellcheck="false" required />
-                        <div class="form-text">@(string.IsNullOrEmpty(Model.From) ? "This payment came from a contract, so ask the customer for the address." : "Filled in with the address the payment came from.")</div>
+                        <div class="form-text">@(string.IsNullOrEmpty(Model.From) ? StringLocalizer["This payment came from a contract, so ask the customer for the address."] : StringLocalizer["Filled in with the address the payment came from."])</div>
                     </div>
                     <div class="form-group">
-                        <label for="Amount" class="form-label">Amount</label>
+                        <label for="Amount" class="form-label">@StringLocalizer["Amount"]</label>
                         <div class="input-group">
                             <input id="Amount" class="form-control" value="@Model.Refundable" inputmode="decimal" required />
                             <span class="input-group-text">@Model.Currency</span>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label for="Memo" class="form-label">Memo (optional)</label>
+                        <label for="Memo" class="form-label">@StringLocalizer["Memo (optional)"]</label>
                         <div class="d-flex gap-2">
-                            <select id="MemoType" class="form-select w-auto flex-shrink-0" aria-label="Memo type">
-                                <option value="text">Text</option>
+                            <select id="MemoType" class="form-select w-auto flex-shrink-0" aria-label="@StringLocalizer["Memo type"]">
+                                <option value="text">@StringLocalizer["Text"]</option>
                                 <option value="id">ID</option>
                             </select>
                             <input id="Memo" class="form-control" spellcheck="false" />
                         </div>
-                        <div class="form-text">If the customer gives you a memo, for example for an exchange, use that memo and its type.</div>
+                        <div class="form-text">@StringLocalizer["If the customer gives you a memo, for example for an exchange, use that memo and its type."]</div>
                     </div>
                 </fieldset>
-                <button type="submit" class="btn btn-primary" id="TillstoneRefundContinue" disabled>Continue with Varial</button>
-                <p id="TillstoneNoWallet" class="form-text" hidden>Refunds are signed with the Varial browser wallet (formerly Freighter). Install it, open the account you want to refund from, and reload this page.</p>
+                <button type="submit" class="btn btn-primary" id="TillstoneRefundContinue" disabled>@StringLocalizer["Continue with Varial"]</button>
+                <p id="TillstoneNoWallet" class="form-text" hidden>@StringLocalizer["Refunds are signed with the Varial browser wallet (formerly Freighter). Install it, open the account you want to refund from, and reload this page."]</p>
 
                 <div id="TillstoneRefundReview" hidden>
-                    <h5 id="TillstoneRefundReviewTitle" tabindex="-1">Check the refund before you sign</h5>
+                    <h5 id="TillstoneRefundReviewTitle" tabindex="-1">@StringLocalizer["Check the refund before you sign"]</h5>
                     <div class="alert alert-warning" role="note" id="TillstoneRefundNotice" hidden></div>
                     <dl>
-                        <dt>Leaves your wallet</dt>
+                        <dt>@StringLocalizer["Leaves your wallet"]</dt>
                         <dd id="TillstoneRefundSends"></dd>
-                        <dt>The customer gets</dt>
+                        <dt>@StringLocalizer["The customer gets"]</dt>
                         <dd id="TillstoneRefundReceives"></dd>
-                        <dt>Customer's address</dt>
+                        <dt>@StringLocalizer["Customer's address"]</dt>
                         <dd id="TillstoneRefundTo" class="font-monospace text-break"></dd>
                         <dt>Memo</dt>
                         <dd id="TillstoneRefundMemo" class="text-break"></dd>
-                        <dt>Your wallet</dt>
+                        <dt>@StringLocalizer["Your wallet"]</dt>
                         <dd id="TillstoneRefundFrom" class="font-monospace text-break"></dd>
-                        <dt>Network fee, paid by you</dt>
+                        <dt>@StringLocalizer["Network fee, paid by you"]</dt>
                         <dd id="TillstoneRefundFee"></dd>
                     </dl>
-                    <p class="text-muted">A refund cannot be undone. Sign within 5 minutes.</p>
+                    <p class="text-muted">@StringLocalizer["A refund cannot be undone. Sign within 5 minutes."]</p>
                     <div class="d-flex flex-wrap gap-2">
-                        <button type="button" class="btn btn-primary" id="TillstoneRefundSign">Sign and send refund</button>
-                        <button type="button" class="btn btn-secondary" id="TillstoneRefundBack">Change</button>
+                        <button type="button" class="btn btn-primary" id="TillstoneRefundSign">@StringLocalizer["Sign and send refund"]</button>
+                        <button type="button" class="btn btn-secondary" id="TillstoneRefundBack">@StringLocalizer["Change refund"]</button>
                     </div>
                 </div>
                 <p id="TillstoneRefundMessage" class="mt-3" role="status" hidden></p>

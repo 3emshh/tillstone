@@ -1,18 +1,19 @@
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Localization;
 
 namespace Tillstone.Payments;
 
 public static partial class StellarAddress
 {
     // Returns an error message, or null when the address is a valid public Stellar address.
-    public static string Validate(string address)
+    public static LocalizedString Validate(string address, IStringLocalizer localizer)
     {
         address = (address ?? "").Trim();
         if (StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(address))
             return null;
         if (LooksLikeSecretKey(address))
-            return "This looks like a secret key. Never paste a secret key here. Enter your public Stellar address (starts with G).";
-        return "Enter a valid public Stellar address (starts with G).";
+            return localizer["This looks like a secret key. Never paste a secret key here. Enter your public Stellar address (starts with G)."];
+        return localizer["Enter a valid public Stellar address (starts with G)."];
     }
 
     // True when the text is or contains a secret key: an S and 55 more characters. Text that only starts

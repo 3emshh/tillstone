@@ -11,6 +11,7 @@ using BTCPayServer.Client.Models;
 using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
 using Tillstone.Payments;
 using Tillstone.Services;
 
@@ -21,9 +22,10 @@ namespace Tillstone.Controllers;
 [Route("stores/{storeId}/tillstone/stellar/payments")]
 [Authorize(Policy = Policies.CanViewInvoices, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [AutoValidateAntiforgeryToken]
-public class UIStellarPaymentsController(StellarPaymentLinkService links, NicolasDorier.RateLimits.IRateLimitService rateLimits) : Controller
+public class UIStellarPaymentsController(StellarPaymentLinkService links, NicolasDorier.RateLimits.IRateLimitService rateLimits,
+    IStringLocalizer localizer) : Controller
 {
-    private const string TooManyRequests = "Too many requests to Stellar in a short time. Wait a minute and try again.";
+    private LocalizedString TooManyRequests => localizer["Too many requests to Stellar in a short time. Wait a minute and try again."];
 
     // Address and before come from the "Older" button: one address of this store, and where its next page starts.
     [HttpGet("")]
@@ -118,7 +120,7 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
         catch (StellarLinkException e) when (link && e.AlreadyOnInvoiceId != null && e.AlreadyOnInvoiceId == invoiceId)
         {
             // A double click, or the listener was first. The payment is where the merchant wanted it.
-            return ToInvoice(storeId, invoiceId, StatusMessageModel.StatusSeverity.Info, "This payment is already recorded on this invoice. It was not recorded again.");
+            return ToInvoice(storeId, invoiceId, StatusMessageModel.StatusSeverity.Info, localizer["This payment is already recorded on this invoice. It was not recorded again."]);
         }
         catch (StellarLinkException e)
         {
@@ -127,24 +129,31 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
     }
 
     // "XLM", "XLM and USDC" or "XLM, USDC and EURC".
-    private static string JoinCodes(List<StellarAsset> assets)
+    private string JoinCodes(List<StellarAsset> assets)
     {
-        var codes = assets.Select(a => a.Code).ToList();
-        return codes.Count == 1 ? codes[0] : $"{string.Join(", ", codes.SkipLast(1))} and {codes[^1]}";
+        var codes = assets.Select(a => a.Code).ToArray();
+        return codes.Length switch
+        {
+            1 => codes[0],
+            2 => localizer["{0} and {1}", codes[0], codes[1]],
+            _ => localizer["{0}, {1} and {2}", string.Join(", ", codes[..^2]), codes[^2], codes[^1]]
+        };
     }
 
-    internal static string Describe(StellarAsset asset, decimal amount, InvoiceState state, bool changed)
+    // BTCPay shows the status of an invoice in English in every language, so it is the same word here.
+    private LocalizedString Describe(StellarAsset asset, decimal amount, InvoiceState state, bool changed)
     {
-        var message = $"{UIStellarWalletController.Format(amount)} {asset.Code} is now linked to this invoice.";
+        var paid = $"{UIStellarWalletController.Format(amount)} {asset.Code}";
         if (!changed)
-            return $"{message} The status of the invoice is still {state}. If you expected another status, reload this page in a minute.";
-        message += $" BTCPay Server changed the status of the invoice to {state}.";
+            return localizer["{0} is now linked to this invoice. The status of the invoice is still {1}. If you expected another status, reload this page in a minute.", paid, state];
         return state switch
         {
+            // The last value is the text on BTCPay's own button.
             { Status: InvoiceStatus.Expired, ExceptionStatus: InvoiceExceptionStatus.PaidLate } =>
-                $"{message} That is because the invoice had expired before the payment was recorded. If you accept the payment, click the status below and choose \"Mark as settled\".",
-            { ExceptionStatus: InvoiceExceptionStatus.PaidPartial } => $"{message} The payment is less than the invoice asks for.",
-            _ => message
+                localizer["{0} is now linked to this invoice. BTCPay Server changed the status of the invoice to {1}. That is because the invoice had expired before the payment was recorded. If you accept the payment, click the status below and choose \"{2}\".", paid, state, localizer["Mark as settled"]],
+            { ExceptionStatus: InvoiceExceptionStatus.PaidPartial } =>
+                localizer["{0} is now linked to this invoice. BTCPay Server changed the status of the invoice to {1}. The payment is less than the invoice asks for.", paid, state],
+            _ => localizer["{0} is now linked to this invoice. BTCPay Server changed the status of the invoice to {1}.", paid, state]
         };
     }
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using BTCPayServer;
 using HttpStatusCode = System.Net.HttpStatusCode;
 using System.Reflection;
 using System.Text;
@@ -49,7 +50,7 @@ public class RefundRulesTests
     [InlineData(" 0.0000001 ", "0.0000001")]
     public void AcceptsAnAmountUpToTheMaximum(string text, string expected)
     {
-        Assert.Null(StellarRefundRules.ReadAmount(text, 10m, "XLM", out var amount));
+        Assert.Null(StellarRefundRules.ReadAmount(text, 10m, "XLM", NullStringLocalizer.Instance, out var amount));
         Assert.Equal(Dec(expected), amount);
     }
 
@@ -62,7 +63,7 @@ public class RefundRulesTests
     [InlineData(null, "Enter an amount above 0, with a dot for the decimals.")]
     [InlineData("1.00000001", "Stellar amounts have at most 7 decimals.")]
     public void RefusesAnyOtherAmount(string? text, string error) =>
-        Assert.Equal(error, StellarRefundRules.ReadAmount(text, 10m, "XLM", out _));
+        Assert.Equal(error, StellarRefundRules.ReadAmount(text, 10m, "XLM", NullStringLocalizer.Instance, out _));
 
     [Theory]
     [InlineData("9.0472822", "8.8663365")] // 8.866336556
@@ -135,7 +136,7 @@ public class RefundControllerTests
     [InlineData("order 123", false)]
     public void ThePageRecognisesASecretKey(string format, bool expected)
     {
-        var view = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StellarRefund.cshtml"));
+        var view = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "PluginSource", "Plugins", "Tillstone", "Views", "StellarRefund.cshtml"));
         var condition = System.Text.RegularExpressions.Regex.Match(view, @"if \(!(/.+/i\.test\(input\.value.*\))\)\r?\n").Groups[1].Value;
         Assert.NotEmpty(condition);
         // A random key that is never used.
@@ -174,6 +175,8 @@ public class RefundFlowTests
     private readonly FakeRefundHorizon horizon = new();
     private readonly FakeStore store = new();
     private readonly StellarRefundService service;
+    // The language of the request. The service itself lives as long as the server.
+    private Dictionary<string, string> language = [];
 
     // One invoice of store "store" with three payments: 10 XLM ("1"), 5 USDC ("2") and 5 EURC ("4").
     private readonly StellarRefundTarget xlmPayment = new("store", "invoice", "1");
@@ -192,7 +195,7 @@ public class RefundFlowTests
         service = new StellarRefundService(store,
             new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a))),
             network, new StellarDotnetSdk.Server(network.HorizonUrl, new HttpClient(horizon)),
-            new MemoryCache(new MemoryCacheOptions()), NullLogger<StellarRefundService>.Instance);
+            new MemoryCache(new MemoryCacheOptions()), new TestLocalizer(text => language.GetValueOrDefault(text)), NullLogger<StellarRefundService>.Instance);
     }
 
     private StellarRefundRequest Request(string amount, string? address = null, string memoType = "text", string memo = "") =>
@@ -311,6 +314,30 @@ public class RefundFlowTests
         var refund = Assert.Single((await service.Find(usdcPayment)).Details.Refunds);
         Assert.Equal((1m, "USDC", "at least 8.8663365 XLM"), (refund.Amount, refund.Currency, refund.Receives));
         Assert.Equal(4m, await Refundable(usdcPayment));
+    }
+
+    [Fact]
+    public async Task EveryRequestGetsItsOwnLanguageAndAmountsStayTheSame()
+    {
+        // Dutch and French write a comma for the decimals.
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("nl-NL");
+        horizon.AddAccount(customer.AccountId, "100", null);
+        horizon.Quotes = ["9.0472822"];
+
+        language = TranslationTests.Load("nl");
+        var dutch = await service.Build(usdcPayment, Request("1.5"));
+        language = TranslationTests.Load("fr");
+        var french = await service.Build(usdcPayment, Request("1.5"));
+
+        Assert.Equal(("1.5 USDC", "minstens 8.8663365 XLM (ongeveer 9.0472822 XLM tegen de huidige koers)", "hoogstens 0.02 XLM"), (dutch.Sends, dutch.Receives, dutch.Fee));
+        Assert.StartsWith("Dit adres kan 1.5 USDC niet ontvangen", dutch.Notice);
+        Assert.Equal(("1.5 USDC", "au moins 8.8663365 XLM (environ 9.0472822 XLM au taux actuel)", "au maximum 0.02 XLM"), (french.Sends, french.Receives, french.Fee));
+
+        var (_, message) = await service.Submit(usdcPayment, Sign(french.Xdr));
+        Assert.Equal("Remboursement de 1.5 USDC envoyé.", message);
+        // The next person who opens this payment can have another language.
+        var refund = Assert.Single((await service.Find(usdcPayment)).Details.Refunds);
+        Assert.Equal(("at least 8.8663365 XLM", "8.8663365 XLM"), (refund.Receives, refund.MinimumReceived));
     }
 
     [Fact]

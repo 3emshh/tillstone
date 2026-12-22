@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
+using BTCPayServer;
 using BTCPayServer.Data;
 using BTCPayServer.Payments;
 using Newtonsoft.Json;
@@ -44,7 +45,8 @@ public class StellarPaymentMethodHandler(StellarAsset asset) : IPaymentMethodHan
     {
         var config = ParseConfig(validationContext.Config);
         config.Address = (config.Address ?? "").Trim();
-        var error = StellarAddress.Validate(config.Address);
+        // Only BTCPay's API shows this error, and that answers in English. The settings screen checks the address itself.
+        var error = StellarAddress.Validate(config.Address, NullStringLocalizer.Instance);
         if (error != null)
             validationContext.ModelState.AddModelError(nameof(config.Address), error);
         validationContext.Config = JToken.FromObject(config, Serializer);

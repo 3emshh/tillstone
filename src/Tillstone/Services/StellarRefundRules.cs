@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Microsoft.Extensions.Localization;
 using StellarDotnetSdk.Responses;
 using Tillstone.Controllers;
 using Tillstone.Payments;
@@ -23,14 +24,14 @@ internal static class StellarRefundRules
         Math.Max(0, paid - refunds.Where(r => r.Status != StellarRefundStatus.Failed).Sum(r => r.Amount));
 
     // Returns an error message, or null when the amount can be refunded.
-    public static string ReadAmount(string text, decimal refundable, string currency, out decimal amount)
+    public static LocalizedString ReadAmount(string text, decimal refundable, string currency, IStringLocalizer localizer, out decimal amount)
     {
         if (!decimal.TryParse((text ?? "").Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out amount) || amount <= 0)
-            return "Enter an amount above 0, with a dot for the decimals.";
+            return localizer["Enter an amount above 0, with a dot for the decimals."];
         if (decimal.Round(amount, 7) != amount)
-            return "Stellar amounts have at most 7 decimals.";
+            return localizer["Stellar amounts have at most 7 decimals."];
         if (amount > refundable)
-            return $"At most {UIStellarWalletController.Format(refundable)} {currency} of this payment can still be refunded.";
+            return localizer["At most {0} of this payment can still be refunded.", $"{UIStellarWalletController.Format(refundable)} {currency}"];
         return null;
     }
 

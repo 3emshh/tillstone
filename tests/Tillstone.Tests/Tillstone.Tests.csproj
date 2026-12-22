@@ -20,8 +20,8 @@
 
   <ItemGroup>
     <PackageReference Include="Jint" Version="4.18.2" />
-    <None Include="..\..\src\Tillstone\Plugins\Tillstone\Views\StellarCheckout.cshtml" Link="StellarCheckout.cshtml" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\src\Tillstone\Plugins\Tillstone\Views\StellarRefund.cshtml" Link="StellarRefund.cshtml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The translation tests read every text in the source of the plugin. -->
+    <None Include="..\..\src\Tillstone\**\*.cs;..\..\src\Tillstone\**\*.cshtml" Exclude="..\..\src\Tillstone\bin\**;..\..\src\Tillstone\obj\**" LinkBase="PluginSource" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- This will make sure that referencing BTCPayServer doesn't put any artifact in the published directory -->

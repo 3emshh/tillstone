@@ -21,17 +21,17 @@
 @if (rows.Count > 0)
 {
     <section>
-        <h5>Stellar payments</h5>
+        <h5>@StringLocalizer["Stellar payments"]</h5>
         <div class="table-responsive position-relative">
         <table class="table table-hover">
             <thead>
             <tr>
-                <th class="w-75px">Payment method</th>
-                <th class="w-175px">From</th>
-                <th class="text-nowrap">Transaction</th>
-                <th>Customer paid with</th>
-                <th class="w-150px text-end">Paid</th>
-                <th class="w-175px text-end">Refunded</th>
+                <th class="w-75px">@StringLocalizer["Payment method"]</th>
+                <th class="w-175px">@StringLocalizer["From"]</th>
+                <th class="text-nowrap">@StringLocalizer["Transaction"]</th>
+                <th>@StringLocalizer["Customer paid with"]</th>
+                <th class="w-150px text-end">@StringLocalizer["Paid"]</th>
+                <th class="w-175px text-end">@StringLocalizer["Refunded"]</th>
             </tr>
             </thead>
             <tbody>
@@ -42,7 +42,7 @@
                         @row.Payment.PaymentMethodId
                         @if (row.Details.LinkedByHand)
                         {
-                            <span class="badge text-bg-info tillstone-linked-by-hand">linked by hand</span>
+                            <span class="badge text-bg-info tillstone-linked-by-hand">@StringLocalizer["linked by hand"]</span>
                         }
                     </td>
                     <td><vc:truncate-center text="@row.Details.From" classes="truncate-center-id" /></td>
@@ -58,7 +58,7 @@
                                 <a href="@TransactionLinkProviders.GetTransactionLink(row.Payment.PaymentMethodId, refund.TransactionHash)" rel="noreferrer noopener" target="_blank"><span data-sensitive>@DisplayFormatter.Currency(refund.Amount, refund.Currency)</span></a>
                                 @if (refund.Status == StellarRefundStatus.Pending)
                                 {
-                                    <span class="badge text-bg-warning">pending</span>
+                                    <span class="badge text-bg-warning">@StringLocalizer["pending"]</span>
                                 }
                             </div>
                         }
@@ -71,7 +71,7 @@
                                asp-route-storeId="@Model.Entity.StoreId"
                                asp-route-invoiceId="@Model.Entity.Id"
                                asp-route-paymentId="@row.Payment.Id"
-                               permission="@Policies.CanModifyInvoices">Refund</a>
+                               permission="@Policies.CanModifyInvoices">@StringLocalizer["Refund"]</a>
                         }
                     </td>
                 </tr>

@@ -54,6 +54,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\submodules\btcpayserver\BTCPayServer\BTCPayServer.csproj" />
     <EmbeddedResource Include="Resources\**" />
+    <EmbeddedResource Include="Translations\*.json" />
   </ItemGroup>
 
   <ItemGroup>

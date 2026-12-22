@@ -1,4 +1,5 @@
 using System.Globalization;
+using BTCPayServer;
 using Tillstone.Payments;
 using Tillstone.Services;
 using BTCPayServer.Client.Models;
@@ -19,14 +20,14 @@ public class StellarAddressTests
     [Fact]
     public void AcceptsAPublicAddress()
     {
-        Assert.Null(StellarAddress.Validate(ValidAddress));
-        Assert.Null(StellarAddress.Validate("  " + ValidAddress + "  "));
+        Assert.Null(StellarAddress.Validate(ValidAddress, NullStringLocalizer.Instance));
+        Assert.Null(StellarAddress.Validate("  " + ValidAddress + "  ", NullStringLocalizer.Instance));
     }
 
     [Fact]
     public void WarnsWhenASecretKeyIsPasted()
     {
-        var error = StellarAddress.Validate("SNOTAREALSECRETKEY");
+        var error = StellarAddress.Validate("SNOTAREALSECRETKEY", NullStringLocalizer.Instance);
         Assert.NotNull(error);
         Assert.Contains("secret key", error);
     }
@@ -37,13 +38,13 @@ public class StellarAddressTests
     [InlineData("GB2PI5GVFAWUYQ4MEWO5N5LVSRBFNN3XLM5QU6AMNJ37T6RW74GBSI2U")] // one character changed, so the checksum fails
     public void RejectsInvalidAddresses(string address)
     {
-        Assert.Equal("Enter a valid public Stellar address (starts with G).", StellarAddress.Validate(address));
+        Assert.Equal("Enter a valid public Stellar address (starts with G).", StellarAddress.Validate(address, NullStringLocalizer.Instance));
     }
 
     [Fact]
     public void RejectsNull()
     {
-        Assert.NotNull(StellarAddress.Validate(null!));
+        Assert.NotNull(StellarAddress.Validate(null!, NullStringLocalizer.Instance));
     }
 }
 

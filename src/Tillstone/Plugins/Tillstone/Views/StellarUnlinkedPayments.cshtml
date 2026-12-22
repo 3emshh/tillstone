@@ -7,7 +7,7 @@
 @inject StellarNetwork Network
 @inject TransactionLinkProviders TransactionLinkProviders
 @{
-    ViewData.SetLayoutModel(new LayoutModel("TillstoneStellarPayments", "Stellar payments without an invoice"));
+    ViewData.SetLayoutModel(new LayoutModel("TillstoneStellarPayments", StringLocalizer["Stellar payments without an invoice"]));
 }
 
 <div class="sticky-header">
@@ -17,13 +17,13 @@
 
 @if (Network != StellarNetwork.Mainnet)
 {
-    <p><span class="badge text-bg-warning">Stellar testnet: test coins only</span></p>
+    <p><span class="badge text-bg-warning">@StringLocalizer["Stellar testnet: test coins only"]</span></p>
 }
-<p>These payments reached your Stellar address, but they are on no invoice. You can link a payment to the invoice it was meant for. Tillstone reads them from Stellar each time you open this page, @HorizonClient.PageSize operations at a time.</p>
+<p>@StringLocalizer["These payments reached your Stellar address, but they are on no invoice. You can link a payment to the invoice it was meant for. Tillstone reads them from Stellar each time you open this page, {0} operations at a time.", HorizonClient.PageSize]</p>
 
 @if (Model.Addresses.Count == 0)
 {
-    <p class="text-muted" id="TillstoneNoAddress">This store has no Stellar address yet.</p>
+    <p class="text-muted" id="TillstoneNoAddress">@StringLocalizer["This store has no Stellar address yet."]</p>
 }
 @foreach (var list in Model.Addresses)
 {
@@ -38,7 +38,9 @@
         @if (list.Page.Unreadable.Count > 0)
         {
             <div class="alert alert-warning" role="note">
-                Tillstone cannot read @list.Page.Unreadable.Count of these operations. Check them by hand:
+                @(list.Page.Unreadable.Count == 1
+                    ? StringLocalizer["Tillstone cannot read 1 of these operations. Check it by hand:"]
+                    : StringLocalizer["Tillstone cannot read {0} of these operations. Check them by hand:", list.Page.Unreadable.Count])
                 @foreach (var hash in list.Page.Unreadable)
                 {
                     <div class="font-monospace text-break">@hash</div>
@@ -50,11 +52,15 @@
             <p class="text-muted">
                 @if (list.Page.Read == 0)
                 {
-                    <span>There are no @(Model.IsOlder ? "older " : "")operations on this address.</span>
+                    <span>@(Model.IsOlder ? StringLocalizer["There are no older operations on this address."] : StringLocalizer["There are no operations on this address."])</span>
+                }
+                else if (Model.IsOlder)
+                {
+                    <span>@(list.Page.Read == 1 ? StringLocalizer["There are no payments without an invoice in the next operation on this address."] : StringLocalizer["There are no payments without an invoice in the next {0} operations on this address.", list.Page.Read])</span>
                 }
                 else
                 {
-                    <span>There are no payments without an invoice in the @(Model.IsOlder ? "next" : "latest") @(list.Page.Read == 1 ? "operation" : $"{list.Page.Read} operations") on this address.</span>
+                    <span>@(list.Page.Read == 1 ? StringLocalizer["There are no payments without an invoice in the latest operation on this address."] : StringLocalizer["There are no payments without an invoice in the latest {0} operations on this address.", list.Page.Read])</span>
                 }
             </p>
         }
@@ -65,23 +71,23 @@
                 {
                     var incoming = payment.Received.Payment;
                     var pmi = payment.Received.Asset.PaymentMethodId;
-                    var memo = string.IsNullOrEmpty(incoming.Memo) ? "none" : StellarListener.Printable(incoming.Memo);
+                    var memo = string.IsNullOrEmpty(incoming.Memo) ? StringLocalizer["none"].Value : StellarListener.Printable(incoming.Memo);
                     <li class="row gx-3 gy-2 py-3 border-bottom mx-0 tillstone-payment">
                         <div class="col-12 col-lg-3 ps-0">
                             <div class="fw-semibold" data-sensitive>@UIStellarWalletController.Format(incoming.Amount) @payment.Received.Asset.Code</div>
                             <div class="text-muted">@incoming.CreatedAt.ToBrowserDate()</div>
                         </div>
                         <div class="col-12 col-lg-4 ps-0">
-                            <div class="d-flex align-items-center gap-2"><span class="text-muted flex-shrink-0">From</span><vc:truncate-center text="@incoming.From" classes="truncate-center-id" /></div>
+                            <div class="d-flex align-items-center gap-2"><span class="text-muted flex-shrink-0">@StringLocalizer["From"]</span><vc:truncate-center text="@incoming.From" classes="truncate-center-id" /></div>
                             <div class="d-flex align-items-center gap-2"><span class="text-muted flex-shrink-0">Memo</span><span class="text-break">@memo</span></div>
-                            <div class="d-flex align-items-center gap-2"><span class="text-muted flex-shrink-0">Transaction</span><vc:truncate-center text="@incoming.TransactionHash" link="@TransactionLinkProviders.GetTransactionLink(pmi, incoming.TransactionHash)" classes="truncate-center-id" /></div>
+                            <div class="d-flex align-items-center gap-2"><span class="text-muted flex-shrink-0">@StringLocalizer["Transaction"]</span><vc:truncate-center text="@incoming.TransactionHash" link="@TransactionLinkProviders.GetTransactionLink(pmi, incoming.TransactionHash)" classes="truncate-center-id" /></div>
                         </div>
-                        <div class="col-12 col-lg-4 ps-0 text-break">@payment.Reason</div>
-                        <div class="col-12 col-lg-1 px-0 text-lg-end">
+                        <div class="col-12 col-lg-3 ps-0 text-break">@payment.Reason</div>
+                        <div class="col-12 col-lg-2 px-0 text-lg-end">
                             @if (payment.CanLink)
                             {
                                 <a class="btn btn-secondary btn-sm" asp-action="ChooseInvoice" asp-route-storeId="@Model.StoreId" asp-route-paymentMethodId="@pmi" asp-route-operationId="@incoming.Id"
-                                   aria-label="Link the payment of @UIStellarWalletController.Format(incoming.Amount) @payment.Received.Asset.Code to an invoice" permission="@Policies.CanModifyInvoices">Link</a>
+                                   aria-label="@StringLocalizer["Link the payment of {0} to an invoice", $"{UIStellarWalletController.Format(incoming.Amount)} {payment.Received.Asset.Code}"]" permission="@Policies.CanModifyInvoices">@StringLocalizer["Link to an invoice"]</a>
                             }
                         </div>
                     </li>
@@ -91,15 +97,15 @@
         <div class="d-flex flex-wrap align-items-center gap-3">
             @if (Model.IsOlder)
             {
-                <a asp-action="Payments" asp-route-storeId="@Model.StoreId">Back to the latest</a>
+                <a asp-action="Payments" asp-route-storeId="@Model.StoreId">@StringLocalizer["Back to the latest"]</a>
             }
             @if (list.Page.Older != null)
             {
-                <a class="btn btn-secondary" asp-action="Payments" asp-route-storeId="@Model.StoreId" asp-route-address="@list.Address" asp-route-before="@list.Page.Older">Older</a>
+                <a class="btn btn-secondary" asp-action="Payments" asp-route-storeId="@Model.StoreId" asp-route-address="@list.Address" asp-route-before="@list.Page.Older">@StringLocalizer["Older"]</a>
             }
             @if (list.Page.Since != null)
             {
-                <span class="text-muted">This page goes back to @list.Page.Since.Value.ToBrowserDate()</span>
+                <span class="text-muted">@ViewLocalizer["This page goes back to {0}", list.Page.Since.Value.ToBrowserDate()]</span>
             }
         </div>
     </section>

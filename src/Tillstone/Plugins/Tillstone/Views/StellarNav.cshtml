@@ -21,7 +21,7 @@
            asp-action="Payments"
            asp-route-storeId="@storeId"
            permission="@BTCPayServer.Client.Policies.CanViewInvoices">
-            <span>Payments without an invoice</span>
+            <span>@StringLocalizer["Payments without an invoice"]</span>
         </a>
     </li>
 }

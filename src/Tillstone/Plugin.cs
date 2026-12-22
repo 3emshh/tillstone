@@ -34,6 +34,8 @@ public class Plugin : BaseBTCPayServerPlugin
         services.AddSingleton(_ => new StellarDotnetSdk.Server(network.HorizonUrl, http));
         services.AddSingleton(_ => new HorizonClient(http, network.HorizonUrl));
 
+        services.AddDefaultTranslations(EnglishTexts.All);
+        services.AddPluginTranslations(GetType().Assembly);
         services.AddUIExtension("checkout-end", $"{ViewsDirectory}/StellarCheckout.cshtml");
         services.AddUIExtension("store-wallets-nav", $"{ViewsDirectory}/StellarNav.cshtml");
         services.AddUIExtension("store-invoices-payments", $"{ViewsDirectory}/StellarPayments.cshtml");

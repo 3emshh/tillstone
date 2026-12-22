@@ -8,6 +8,7 @@ using BTCPayServer.Client;
 using BTCPayServer.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
 using Tillstone.Payments;
 using Tillstone.Services;
 
@@ -19,7 +20,7 @@ namespace Tillstone.Controllers;
 [Authorize(Policy = Policies.CanModifyInvoices, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [AutoValidateAntiforgeryToken]
 public class UIStellarRefundController(StellarRefundService refunds, TransactionLinkProviders transactionLinks,
-    NicolasDorier.RateLimits.IRateLimitService rateLimits) : Controller
+    NicolasDorier.RateLimits.IRateLimitService rateLimits, IStringLocalizer localizer) : Controller
 {
     public class SubmitRequest
     {
@@ -47,7 +48,7 @@ public class UIStellarRefundController(StellarRefundService refunds, Transaction
             Refundable = UIStellarWalletController.Format(payment.Refundable),
             CanRefund = payment.Refundable > 0,
             // A contract cannot be paid back this way, so the merchant has to ask the customer for an address.
-            From = StellarAddress.Validate(payment.Details.From) is null ? payment.Details.From : "",
+            From = StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(payment.Details.From) ? payment.Details.From : "",
             Refunds = payment.Details.Refunds
                 .Select(r => (r, transactionLinks.GetTransactionLink(payment.Asset.PaymentMethodId, r.TransactionHash)))
                 .ToList()
@@ -61,7 +62,7 @@ public class UIStellarRefundController(StellarRefundService refunds, Transaction
         if (await refunds.Find(target) is null)
             return NotFound();
         if (await IsRateLimited())
-            return StatusCode(429, new { error = UIStellarWalletController.TooManyAttempts });
+            return StatusCode(429, new { error = UIStellarWalletController.TooManyAttempts(localizer).Value });
         try
         {
             return Ok(await refunds.Build(target, request ?? new StellarRefundRequest()));
@@ -79,7 +80,7 @@ public class UIStellarRefundController(StellarRefundService refunds, Transaction
         if (await refunds.Find(target) is null)
             return NotFound();
         if (await IsRateLimited())
-            return StatusCode(429, new { error = UIStellarWalletController.TooManyAttempts });
+            return StatusCode(429, new { error = UIStellarWalletController.TooManyAttempts(localizer).Value });
         try
         {
             var (status, message) = await refunds.Submit(target, request?.Xdr);

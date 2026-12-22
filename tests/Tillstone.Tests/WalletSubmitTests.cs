@@ -1,4 +1,5 @@
 using BTCPayServer.Services.Invoices;
+using BTCPayServer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,7 +50,7 @@ public class WalletSubmitTests(ListenerDatabase database)
         var rateLimits = new ServiceCollection().AddRateLimits().BuildServiceProvider();
         new Plugin().Execute(null!, rateLimits);
         var controller = new UIStellarWalletController(invoices, Network, new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(horizon)),
-            rateLimits.GetRequiredService<IRateLimitService>())
+            rateLimits.GetRequiredService<IRateLimitService>(), NullStringLocalizer.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
