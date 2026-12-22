@@ -64,6 +64,7 @@ A background listener polls Horizon, every 5 seconds on a small server. It match
 - If one store address cannot be read (for example an account that is not funded yet), it logs a warning once and keeps handling every other address.
 - An XLM, USDC or EURC payment that reaches the store address but matches no invoice is written to the server log as a warning. This covers plain payments and path payments. Other assets, account merges and payments made by a contract are skipped without a log line.
 - If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really recorded, also when a merchant linked it to another invoice than its memo says.
+- At most once a minute it compares the time of Horizon's latest ledger with the clock of the server. When that ledger is more than 2 minutes old, it writes a warning to the log, again every 10 minutes while it lasts, and a line when it is over. Horizon is then behind, or the clock of the server is wrong. If this check fails, it is skipped without a log line and the listener goes on reading payments.
 - Stellar testnet is reset now and then. The listener checks for that once an hour and then reads each address from the start, because Horizon gives an empty page instead of an error for an old cursor.
 
 ## Many stores on one server
@@ -74,6 +75,7 @@ Horizon allows 3600 requests per hour per IP address by default, so the listener
 - Each round it also reads at least one older address, for late payments. It reads more of them as long as the round has made fewer than three requests.
 - An address with more than 200 new operations is read in pages, up to 5 per round.
 - A round takes 5 seconds for up to three requests and gets longer after that: 1.5 seconds for each request.
+- The check on Horizon's latest ledger is one of the requests of a round, unless the round already asked for it.
 - If Horizon answers 429, the listener waits as long as Horizon asks, up to 2 minutes.
 
 An address the listener already knows usually needs one request. With 50 stores that have an open invoice at the same time, each on its own address, a round takes about 75 seconds.
