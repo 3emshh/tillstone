@@ -59,7 +59,7 @@
 
             // A secret key must never leave the browser, so it is stopped here, before anything is sent.
             function removeSecretKey(input) {
-                if (!/^S[A-Z2-7]{55}$/i.test(input.value.trim()))
+                if (!/S(\s*[A-Z2-7]){55}/i.test(input.value))
                     return false;
                 input.value = "";
                 input.focus();

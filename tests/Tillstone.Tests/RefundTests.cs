@@ -8,6 +8,7 @@ using BTCPayServer.Client;
 using BTCPayServer.Data;
 using BTCPayServer.Payments;
 using BTCPayServer.Services.Invoices;
+using Jint;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
@@ -124,6 +125,26 @@ public class RefundDataTests
 
 public class RefundControllerTests
 {
+    // The page checks this before anything is sent to the server.
+    [Theory]
+    [InlineData("{0}", true)]
+    [InlineData(" {0} ", true)]
+    [InlineData("my key {0}", true)]
+    [InlineData("my key {1}", true)]
+    [InlineData("{2}", false)]
+    [InlineData("order 123", false)]
+    public void ThePageRecognisesASecretKey(string format, bool expected)
+    {
+        var view = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StellarRefund.cshtml"));
+        var condition = System.Text.RegularExpressions.Regex.Match(view, @"if \(!(/.+/i\.test\(input\.value.*\))\)\r?\n").Groups[1].Value;
+        Assert.NotEmpty(condition);
+        // A random key that is never used.
+        var pair = KeyPair.Random();
+        var page = new Engine().SetValue("value", string.Format(format, pair.SecretSeed, pair.SecretSeed!.Insert(20, " "), pair.AccountId));
+
+        Assert.Equal(expected, page.Evaluate("const input = { value }; " + condition).AsBoolean());
+    }
+
     [Fact]
     public void NeedsALoginThatMayModifyInvoicesAndAnAntiforgeryToken()
     {
