@@ -111,3 +111,20 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - `testpayer setup` was run on an empty demo right after `docker compose up -d`. After 29 seconds there was a login, a store that accepts XLM and USDC, two funded testnet accounts and two open invoices.
 - `testpayer pay-invoice` paid both, with the address, amount and memo from the invoice's payment link. XLM invoice 62iLdVHb6qpGhyhLu1ZPgg: transaction 3f340d40d2f3a3d7e080626d0c53998bc6593215f54359cb1df52b3087f74b1c. USDC invoice K9tSCkb7DeA9o7fbKf6LE6, paid from an XLM balance: transaction 98618983b869385e2cc904cd6bce7fbbcd6de50187f1318ab105c9123ee38eba.
 - Paying a settled invoice again is refused, and running `setup` again reuses the login and the store.
+
+### 2026-12-22: a refund, and two payments in the demo
+
+- A refund of 1 USDC to a customer without a USDC trustline: 1 USDC left the store's wallet and the customer received 9.0472822 XLM (at least 8.8663365), transaction 951ed5af327372e842b9b538f8f70cbb0363c8ef4a52f2fc16b5c250b1004a41. A test script signed it, not the Varial extension.
+- XLM invoice UBbBBex6D5SNXB1cBM2UDg: 9.0803455 XLM paid in transaction 95036bdae05e7444acad009cf6d0f680a60acd857b18bf1b213f796860830eff. BTCPay marked it Settled.
+- USDC invoice 4vrhy9c9js4x7c3KzieSqM: the customer sent 0.4698796 XLM and the store received 1 USDC, transaction 457adb1b0a440b7ee0aad41cd7f1fb984023dad64306cae2581882139468f7d4. BTCPay marked it Settled.
+
+### 2026-12-22: payments without an invoice, linked by hand
+
+- Tested in Chrome on a new demo, with a customer account made for this test. Three payments arrived that the listener could not record. The page listed all three with the reason, and suggested the right invoice for each.
+- No memo: 9.022037 XLM in transaction d60818f9a2530d333e6518ed933d0e8de773c847ae11e5a90bec0eaa34d61b40, linked to invoice 7p6pWgktrEEvxfne5w7LPT. A double click on the button recorded it once. BTCPay changed the status from New to Settled, and the invoice page shows "linked by hand".
+- Wrong memo (12345) on an invoice that had expired: 18.0440739 XLM in transaction fd2ecb3ef036d92d2c34cb7707aa88cd3f0f738d72f2529a64530b2910bb8afe, linked to invoice Wv95KW68AB1dNNw75mzfTj. The status became Expired (paid late), and the message says how to mark the invoice as settled.
+- Paid through the Stellar Asset Contract of XLM: 27.0661108 XLM in transaction 9d4140ed52694d3779198a986fceda36b1483af08d60bc6cdef09efb5130fb0e, linked to invoice 6oTs13tHNdc2EYrYDxvPsy. The status became Settled, and the refund page opened with the full amount.
+- A payment of 1.5 XLM next to an invoice of 9.0076098 XLM gave the warning that the amounts differ, transaction 2e679c91541414f93d2710fca34dcbc9f62d260c987ef1099dce5900ef7890e2. After it was linked anyway, the status became New (paid partial).
+- 12 quick reloads of the page by one user: 10 were handled and 2 were refused with status 429.
+- A link request without an antiforgery token got status 400. Users with BTCPay's Employee and Guest roles, which may modify invoices, could open all pages. The Wallet Manager role, which may not view invoices, was refused.
+- Not tested on testnet: a contract that makes two transfers in one operation, a contract wallet as the sender, linking a USDC payment, and signing a refund of a linked payment. Unit tests with a fake Horizon cover these.

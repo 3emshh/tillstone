@@ -18,6 +18,7 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 - The invoice page in BTCPay lists each Stellar payment with the sender, a link to the transaction on StellarExpert, and what the customer paid with.
 - Merchants can refund a payment in full or in part from the invoice page and sign the refund themselves with Varial. If the customer has no USDC trustline, the customer can get XLM instead. BTCPay's own "Issue Refund" button does not send a Stellar refund, and the invoice stays settled after a refund.
 - An XLM or USDC payment that reaches the store address but matches no invoice is written to the server log as a warning. This covers plain payments and path payments. Other assets, account merges and payments made by a contract are skipped without a log line.
+- Merchants can see the payments that are on no invoice under Wallets > Stellar > Payments without an invoice, with the reason, and link one to an invoice by hand. That also works for a payment made by a contract. The page suggests unpaid invoices that ask for exactly that amount, and shows the payment and the invoice next to each other before anything is linked. The invoice page marks the payment as "linked by hand".
 - Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on the Stellar network in use and whether it has a USDC trustline, and it refuses anything that looks like a secret key. If XLM and USDC were given different addresses through BTCPay's API, the screen shows that and only replaces them after a confirmation.
 
 ## How to run
@@ -128,6 +129,7 @@ A few of the testnet transactions from development. The links open StellarExpert
 - [A USDC invoice paid with the Varial button from a wallet without USDC](https://stellar.expert/explorer/testnet/tx/ac40f63f625f30e42164b49c9796f6f1309892d0ac0630f232fc5386171d0e46): the customer sent 0.4601507 XLM, the store received 1 USDC
 - [A 1 EUR invoice paid in USDC by a customer who sent XLM](https://stellar.expert/explorer/testnet/tx/a58631f7389e1881f0cc36aa6a46d4b73437dfacac410b872b46f1d8a5ec4146) (1.0693913 USDC)
 - [A refund to a customer without a USDC trustline](https://stellar.expert/explorer/testnet/tx/951ed5af327372e842b9b538f8f70cbb0363c8ef4a52f2fc16b5c250b1004a41): 1 USDC left the store's wallet, the customer received 9.0472822 XLM. A test script signed it, not the Varial extension.
+- [A payment without a memo, linked to its invoice by hand](https://stellar.expert/explorer/testnet/tx/d60818f9a2530d333e6518ed933d0e8de773c847ae11e5a90bec0eaa34d61b40) (9.022037 XLM), after which BTCPay marked the invoice as settled
 
 The full record, with what was measured and what was not, is in [docs/evidence/LOG.md](docs/evidence/LOG.md).
 
@@ -142,8 +144,14 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - Horizon allows 3600 requests per hour per IP address by default, so the listener stays at 2400 or less. Each round it reads at most 3 addresses with an open invoice per store, plus one older address for late payments. The address that waited longest goes first, so a store with more addresses has them read in turn and does not hold up other stores. An address that several stores use is read when it is the turn of any of them. An address with more than 200 new operations is read in pages, up to 5 per round. A round takes 5 seconds for up to three requests and gets longer after that, to about 75 seconds when 50 stores have an open invoice at the same time, each on its own address that needs one request. If Horizon answers 429, the listener waits as long as Horizon asks, up to 2 minutes.
 - Stellar testnet is reset now and then. The listener checks for that once an hour and then reads each address from the start, because Horizon gives an empty page instead of an error for an old cursor.
 - Each payment is stored with its Stellar operation id, so BTCPay refuses duplicates.
+- The page with payments that are on no invoice stores nothing. It asks Horizon for the latest 200 payment records of the store address, and 200 older ones with each click on "Older", and leaves out what is in BTCPay's Payments table. Viewing needs the permission to view invoices, linking the permission to modify them. BTCPay hides its Wallets menu from users who may not view wallets, such as the Employee and Guest roles, so they need the link `/stores/<store id>/tillstone/stellar/payments`.
+- When the merchant confirms a link, only the ids come from the browser. Tillstone reads the operation from Horizon again and checks that it succeeded, that the asset and issuer are right, that it arrived at the address in the invoice, that the invoice belongs to this store and is new or expired, and that the payment is on no invoice yet. It then records the amount Horizon reports with the same code as the listener. Two clicks at once, or the listener at the same moment, still record it once.
+- A payment linked to an expired invoice becomes "Expired (paid late)" in BTCPay. The merchant can mark that invoice as settled on the invoice page.
+- A payment made by a contract can be linked when the operation has exactly one transfer in that asset to the store. BTCPay keeps one payment per operation and payment method, so two transfers in the same asset are shown but cannot be linked. A refund cannot go back to a contract, so the refund page asks for another address of the customer.
+- Two stores can use the same address. A payment with a memo of the other store's invoice cannot be linked. A payment without a memo can be linked by either store, whoever is first.
+- The page and the link steps ask Horizon at most 10 times at once per user, followed by one every 6 seconds, like the refund page.
 - A refund is saved with its payment before it is sent to Stellar. If the answer gets lost, the refund stays pending and its amount cannot be refunded again until Stellar shows what happened.
-- If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really on the invoice.
+- If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really recorded, also when a merchant linked it to another invoice than its memo says.
 - The settings screen only turns USDC on when the store account has a trustline for Circle's USDC. Without it Stellar refuses every USDC payment to that account. The check is skipped when Horizon cannot be reached, and BTCPay's API does not do it.
 - The wallet button offers a network fee of at most 0.02 XLM. Stellar charges only what is needed at that moment, with a minimum of 0.00001 XLM.
 - The two public endpoints behind the wallet button use BTCPay's own rate limiter: 10 calls at once from one visitor and 30 from all visitors together, both followed by one every 6 seconds. All IPv6 addresses in the same /64 count as one visitor. The limit for the whole server protects the Horizon requests the listener needs. The limit per visitor needs a reverse proxy that passes on the real address, like BTCPay's own limits per IP address; without one, a visitor can get around it with a made-up X-Forwarded-For header, and can then use up the limit for everyone. A customer who is refused can still pay with the QR code or by hand.
@@ -154,10 +162,12 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - A real payment on mainnet. Mainnet was checked against mainnet Horizon (the settings screen and the listener), but no real money has gone through it yet.
 - Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.
 - A refund signed with the real Varial extension, and a refund on mainnet. Neither has been tested.
-- Payments made by a contract, for example from a contract wallet. The money arrives, but the invoice stays open and nothing is logged.
+- Recording payments made by a contract automatically, for example from a contract wallet. The money arrives, but the invoice stays open and nothing is logged until the merchant links the payment by hand.
+- Unlinking a payment. A payment that was linked to the wrong invoice stays there.
+- Showing everything that reaches an address. The page with payments that are on no invoice leaves out the XLM that created the account, account merges, claimable balances, and contract calls that Horizon reports as a mint instead of a transfer. It only reads the address in the store's settings now, not an address the store used before.
 - A payment that BTCPay keeps refusing to save. The listener retries it forever, and every later payment to that address waits behind it, also for other stores with the same address.
 - A limit per user. The 3 addresses per round are counted per store, so someone who makes many stores on the same server can still slow the listener down.
-- Payouts, EURC, other wallets (for example through Stellar Wallets Kit), and a page in BTCPay for payments that matched no invoice.
+- Payouts, EURC, and other wallets (for example through Stellar Wallets Kit).
 - Scanning the QR code with a mobile wallet has not been tested.
 - A security review.
 
@@ -169,7 +179,7 @@ Build the plugin with `dotnet build src/Tillstone/Tillstone.csproj -c Debug`. To
 
 Run the tests with `dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj`.
 
-The listener tests, and the tests that save settings or submit a payment, use a real Postgres and are skipped when `TESTS_POSTGRES` is not set. To run them too, start a temporary server:
+The listener tests, and the tests that link a payment, save settings or submit a payment, use a real Postgres and are skipped when `TESTS_POSTGRES` is not set. To run them too, start a temporary server:
 
 ```sh
 docker run --rm -d --name tillstone-tests -p 127.0.0.1:55432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18.1
