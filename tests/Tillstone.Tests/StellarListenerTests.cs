@@ -58,6 +58,7 @@ public sealed class ListenerDatabase : IAsyncLifetime, ILog
 }
 
 // Runs the listener against BTCPay's own invoice and payment code on a real database. Only Horizon is a fake.
+[Collection(nameof(OwnHorizonCollection))]
 public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixture<ListenerDatabase>, IAsyncLifetime
 {
     private const string StateKey = "Tillstone.StellarListenerState";

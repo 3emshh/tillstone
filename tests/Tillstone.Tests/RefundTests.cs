@@ -141,12 +141,7 @@ public class RefundControllerTests
     }
 }
 
-// The Stellar SDK keeps its HttpClient in a static field per request type, so tests with their own
-// Horizon cannot run at the same time.
-[CollectionDefinition(nameof(FakeHorizon), DisableParallelization = true)]
-public class FakeHorizonCollection;
-
-[Collection(nameof(FakeHorizon))]
+[Collection(nameof(OwnHorizonCollection))]
 public class RefundFlowTests
 {
     private const string UsdcIssuer = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -154,7 +149,7 @@ public class RefundFlowTests
 
     private readonly KeyPair merchant = KeyPair.Random();
     private readonly KeyPair customer = KeyPair.Random();
-    private readonly FakeHorizon horizon = new();
+    private readonly FakeRefundHorizon horizon = new();
     private readonly FakeStore store = new();
     private readonly StellarRefundService service;
 
@@ -400,7 +395,7 @@ public class RefundFlowTests
     [Fact]
     public async Task ARefundThatArrivedAfterATimeoutBecomesCompleted()
     {
-        horizon.OnSubmit = FakeHorizon.Answer.ArrivesButTimesOut;
+        horizon.OnSubmit = FakeRefundHorizon.Answer.ArrivesButTimesOut;
         Assert.Equal(StellarRefundStatus.Pending, await RefundNow(xlmPayment, "10"));
         Assert.Equal(StellarRefundStatus.Pending, Assert.Single((await service.Find(xlmPayment)).Details.Refunds).Status);
         Assert.Equal(0m, await Refundable(xlmPayment));
@@ -413,9 +408,9 @@ public class RefundFlowTests
     [Fact]
     public async Task ARefundThatNeverArrivedCanBeMadeAgainOnlyLongAfterItsTimeLimit()
     {
-        horizon.OnSubmit = FakeHorizon.Answer.GetsLost;
+        horizon.OnSubmit = FakeRefundHorizon.Answer.GetsLost;
         Assert.Equal(StellarRefundStatus.Pending, await RefundNow(xlmPayment, "10"));
-        horizon.OnSubmit = FakeHorizon.Answer.Arrives;
+        horizon.OnSubmit = FakeRefundHorizon.Answer.Arrives;
 
         foreach (var minutes in new[] { 0, 6, 9 }) // the time limit is after 5 minutes
         {
@@ -435,7 +430,7 @@ public class RefundFlowTests
     [Fact]
     public async Task ARefundStaysPendingWhileHorizonCannotAnswer()
     {
-        horizon.OnSubmit = FakeHorizon.Answer.GetsLost;
+        horizon.OnSubmit = FakeRefundHorizon.Answer.GetsLost;
         await RefundNow(xlmPayment, "10");
         horizon.LatestLedger = DateTimeOffset.UtcNow.AddDays(1);
         horizon.Down = true;
@@ -455,7 +450,7 @@ public class RefundFlowTests
     [InlineData("", StellarRefundStatus.Pending, "0")]
     public async Task ARefusedRefundIsFailedOnlyWhenThatIsCertain(string code, StellarRefundStatus status, string refundable)
     {
-        horizon.OnSubmit = FakeHorizon.Answer.Refuses;
+        horizon.OnSubmit = FakeRefundHorizon.Answer.Refuses;
         horizon.RefusalCode = code;
         Assert.Equal(status, await RefundNow(xlmPayment, "10"));
         Assert.Equal(RefundRulesTests.Dec(refundable), await Refundable(xlmPayment));
@@ -541,7 +536,7 @@ public class FakeStore : IStellarRefundStore
 }
 
 // Answers the Horizon requests a refund makes, from memory.
-public class FakeHorizon : HttpMessageHandler
+public class FakeRefundHorizon : HttpMessageHandler
 {
     public enum Answer { Arrives, ArrivesButTimesOut, GetsLost, Refuses }
 
