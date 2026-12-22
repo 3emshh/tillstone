@@ -194,7 +194,7 @@ public class RefundFlowTests
         store.Add("4", network.Eurc, 5m, details);
         service = new StellarRefundService(store,
             new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a))),
-            network, new StellarDotnetSdk.Server(network.HorizonUrl, new HttpClient(horizon)),
+            network, new StellarDotnetSdk.Server(network.HorizonUrl, new HttpClient(horizon)), new HorizonClient(new HttpClient(horizon), network.HorizonUrl),
             new MemoryCache(new MemoryCacheOptions()), new TestLocalizer(text => language.GetValueOrDefault(text)), NullLogger<StellarRefundService>.Instance);
     }
 

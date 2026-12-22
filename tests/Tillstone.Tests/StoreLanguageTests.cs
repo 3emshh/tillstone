@@ -68,6 +68,7 @@ public sealed class StoreLanguageTests(ListenerDatabase database) : IAsyncLifeti
         services.AddSingleton(new BuiltInPermissionScopeProvider.RouteValueToStoreIdQuery("invoiceId", "SELECT \"StoreDataId\" FROM \"Invoices\" WHERE \"Id\" = @id"));
         services.AddSingleton(Payments.StellarNetwork.Testnet);
         services.AddSingleton(new StellarDotnetSdk.Server("http://127.0.0.1:1", new HttpClient())); // never asked
+        services.AddSingleton(new Services.HorizonClient(new HttpClient(), "http://127.0.0.1:1")); // never asked
         services.AddControllersWithViews().AddNewtonsoftJson().ConfigureApplicationPartManager(parts =>
         {
             parts.ApplicationParts.Clear();

@@ -75,6 +75,7 @@ public class StellarRefundService(
     PaymentMethodHandlerDictionary handlers,
     StellarNetwork network,
     StellarDotnetSdk.Server server,
+    HorizonClient horizon,
     IMemoryCache cache,
     IStringLocalizer localizer,
     ILogger<StellarRefundService> logger)
@@ -137,7 +138,7 @@ public class StellarRefundService(
             throw new StellarRefundException(localizer["Your wallet account does not exist on Stellar {0}.", network.Name]);
         var customer = await GetAccount(address) ??
             throw new StellarRefundException(localizer["The address {0} does not exist on Stellar {1}, so it cannot receive a refund. Ask the customer for another address.", address, network.Name]);
-        if (memo is null && StellarRefundRules.RequiresMemo(customer))
+        if (memo is null && customer.RequiresMemo)
             throw new StellarRefundException(localizer["This address only accepts payments with a memo. It probably belongs to an exchange. Ask the customer which memo to use."]);
         CheckBalance(wallet, asset, amount);
 
@@ -149,7 +150,7 @@ public class StellarRefundService(
         string receives;
         string converted = "";
         string notice = null;
-        if (StellarRefundRules.CanReceive(customer, asset, amount))
+        if (customer.CanReceive(asset, amount))
         {
             operation = new PaymentOperation(destination, sdkAsset, amountText);
             receives = sends;
@@ -170,7 +171,7 @@ public class StellarRefundService(
 
         var createdAt = DateTimeOffset.UtcNow;
         var validUntil = DateTimeOffset.FromUnixTimeSeconds((createdAt + TimeToSign).ToUnixTimeSeconds());
-        var builder = new TransactionBuilder(wallet)
+        var builder = new TransactionBuilder(new Account(request.From, wallet.Sequence))
             .SetFee(UIStellarWalletController.MaxFee)
             .AddOperation(operation)
             .AddTimeBounds(new TimeBounds(0, validUntil.ToUnixTimeSeconds()));
@@ -318,15 +319,11 @@ public class StellarRefundService(
     }
 
     // Null when the account does not exist.
-    private async Task<AccountResponse> GetAccount(string address)
+    private async Task<StellarAccount> GetAccount(string address)
     {
         try
         {
-            return await server.Accounts.Account(address);
-        }
-        catch (HttpResponseException e) when (e.StatusCode == 404)
-        {
-            return null;
+            return await horizon.GetAccount(address, CancellationToken.None);
         }
         catch (Exception)
         {
@@ -353,9 +350,9 @@ public class StellarRefundService(
             throw new StellarRefundException(localizer["This address cannot receive {0}, and {0} cannot be converted to XLM on Stellar right now. Ask the customer for an address that accepts {0}.", code]);
     }
 
-    private void CheckBalance(AccountResponse wallet, StellarAsset asset, decimal amount)
+    private void CheckBalance(StellarAccount wallet, StellarAsset asset, decimal amount)
     {
-        var xlm = StellarRefundRules.Spendable(wallet, network.Xlm);
+        var xlm = wallet.Spendable(network.Xlm);
         if (asset == network.Xlm)
         {
             if (xlm < amount + MaxFeeInXlm)
@@ -363,7 +360,7 @@ public class StellarRefundService(
                     $"{UIStellarWalletController.Format(xlm)} XLM", $"{UIStellarWalletController.Format(amount)} XLM", $"{UIStellarWalletController.Format(MaxFeeInXlm)} XLM"]);
             return;
         }
-        var spendable = StellarRefundRules.Spendable(wallet, asset);
+        var spendable = wallet.Spendable(asset);
         if (spendable < amount)
             throw new StellarRefundException(localizer["Your wallet can spend {0}. This refund needs {1}.",
                 $"{UIStellarWalletController.Format(spendable)} {asset.Code}", $"{UIStellarWalletController.Format(amount)} {asset.Code}"]);

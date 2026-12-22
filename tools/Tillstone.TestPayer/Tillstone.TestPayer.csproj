@@ -8,4 +8,7 @@
   <ItemGroup>
     <PackageReference Include="stellar-dotnet-sdk" Version="17.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tillstone.Tests" />
+  </ItemGroup>
 </Project>

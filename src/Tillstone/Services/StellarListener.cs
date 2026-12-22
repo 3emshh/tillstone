@@ -36,6 +36,9 @@ public class StellarListener(
     private const string StateKey = "Tillstone.StellarListenerState";
     private const int MaxPagesPerRound = 5;
     private const int MaxAddressesPerStore = 3;
+
+    // This many requests fit in the shortest round, see PauseAfter.
+    private const int RequestsPerShortRound = 3;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
     // Addresses that could not be read on the last poll, so the warning is logged once and not every 5 seconds.
@@ -125,7 +128,11 @@ public class StellarListener(
         // Keep watching every store address seen before, so a payment that arrives after its
         // invoice expired is still recorded (BTCPay then marks the invoice as paid late).
         TimeSpan? limited = null;
-        foreach (var address in AddressesToRead(openAddresses.Values, state.Cursors.Keys.Concat(state.WaitingSince.Keys), lastRead))
+        var known = state.Cursors.Keys.Concat(state.WaitingSince.Keys).ToList();
+        var addresses = AddressesToRead(openAddresses.Values, known, lastRead);
+        // On a quiet server there is room for more of the addresses without an open invoice, without a longer round.
+        var more = known.Except(openAddresses.Values.SelectMany(a => a)).Except(addresses).OrderBy(a => lastRead.GetValueOrDefault(a)).ToList();
+        foreach (var address in addresses.Concat(more.TakeWhile(_ => round.Requests < RequestsPerShortRound)))
         {
             lastRead[address] = ++reads;
             try
@@ -211,7 +218,7 @@ public class StellarListener(
 
     // At most three addresses with an open invoice for each store, so one store cannot make every other store wait.
     // An address that stores share is read when it is the turn of any of them. One of the other known addresses is
-    // added per round: they only matter for late payments. The address that waited longest goes first.
+    // always added: they only matter for late payments. The address that waited longest goes first.
     internal static List<string> AddressesToRead(IReadOnlyCollection<HashSet<string>> openPerStore, IEnumerable<string> known, Dictionary<string, long> lastRead)
     {
         long LastRead(string address) => lastRead.GetValueOrDefault(address);

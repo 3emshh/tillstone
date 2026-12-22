@@ -9,11 +9,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using StellarDotnetSdk.Exceptions;
 using StellarDotnetSdk.Requests;
+using static Tillstone.Services.HorizonJson;
 
 namespace Tillstone.Services;
 
-// Reads payments and ledger times from Horizon. The SDK refuses a whole page when one record has a form it does not know,
-// so the listener gets the raw records here and reads them one by one, see IncomingPayment.
+// Reads payments, accounts and ledger times from Horizon. The SDK refuses a whole answer when one field has a form it does
+// not know, so this gives payments as raw records, to read one by one, see IncomingPayment. StellarAccount reads an account.
 public class HorizonClient(HttpClient http, string horizonUrl)
 {
     public const int PageSize = 200;
@@ -40,6 +41,19 @@ public class HorizonClient(HttpClient http, string horizonUrl)
             return await Get($"operations/{id}?join=transactions", cancellationToken);
         }
         catch (HttpResponseException e) when (e.StatusCode is (int)HttpStatusCode.NotFound or (int)HttpStatusCode.Gone)
+        {
+            return null;
+        }
+    }
+
+    // Returns null when the account does not exist.
+    public async Task<StellarAccount> GetAccount(string address, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return StellarAccount.Read(await Get($"accounts/{address}", cancellationToken));
+        }
+        catch (HttpResponseException e) when (e.StatusCode == (int)HttpStatusCode.NotFound)
         {
             return null;
         }
@@ -142,17 +156,21 @@ public sealed record IncomingPayment(string Id, string TransactionHash, bool Tra
         var label = StellarListener.AssetLabel(Optional(record, "source_asset_type"), Optional(record, "source_asset_code"));
         return amount is null || label is null ? null : $"{amount} {label}";
     }
+}
 
-    private static JsonElement Field(JsonElement parent, string name) =>
+// Reads one field of Horizon's JSON.
+internal static class HorizonJson
+{
+    public static JsonElement Field(JsonElement parent, string name) =>
         parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : default;
 
-    private static string Optional(JsonElement parent, string name)
+    public static string Optional(JsonElement parent, string name)
     {
         var value = Field(parent, name);
         return value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     }
 
-    private static string Required(JsonElement parent, string name) => Optional(parent, name) ?? throw Unreadable(name);
+    public static string Required(JsonElement parent, string name) => Optional(parent, name) ?? throw Unreadable(name);
 
-    private static System.FormatException Unreadable(string name) => new($"Horizon's {name} is missing or not readable");
+    public static System.FormatException Unreadable(string name) => new($"Horizon's {name} is missing or not readable");
 }

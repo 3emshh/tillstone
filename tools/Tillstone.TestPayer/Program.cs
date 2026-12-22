@@ -3,7 +3,6 @@ using System.Text.Json;
 using StellarDotnetSdk;
 using StellarDotnetSdk.Accounts;
 using StellarDotnetSdk.Assets;
-using StellarDotnetSdk.Memos;
 using StellarDotnetSdk.Operations;
 using StellarDotnetSdk.Transactions;
 
@@ -15,13 +14,23 @@ const string FriendbotUrl = "https://friendbot.stellar.org";
 var keysPath = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tillstone", "testnet-keys.json");
 
-if (args.Length >= 1 && args[0] is "setup" or "pay-invoice")
+try
 {
-    var demo = new DemoStore(
-        Environment.GetEnvironmentVariable("BTCPAY_URL") ?? "http://localhost:14142",
-        Path.Combine(Path.GetDirectoryName(keysPath)!, "demo-store.json"));
-    try
+    return await Run();
+}
+catch (Exception e)
+{
+    Console.WriteLine($"Failed: {e.Message}");
+    return 1;
+}
+
+async Task<int> Run()
+{
+    if (args.Length >= 1 && args[0] is "setup" or "pay-invoice")
     {
+        var demo = new DemoStore(
+            Environment.GetEnvironmentVariable("BTCPAY_URL") ?? "http://localhost:14142",
+            Path.Combine(Path.GetDirectoryName(keysPath)!, "demo-store.json"));
         if (args[0] == "setup")
             await SetUpDemo(demo, keysPath);
         else if (args.Length >= 2)
@@ -30,171 +39,95 @@ if (args.Length >= 1 && args[0] is "setup" or "pay-invoice")
             throw new InvalidOperationException("Give the invoice id: pay-invoice <invoice-id> [XLM|USDC|EURC]");
         return 0;
     }
-    catch (Exception e)
-    {
-        Console.WriteLine($"Failed: {e.Message}");
-        return 1;
-    }
-}
 
-if (args.Length >= 2 && args[0] == "new-account")
-{
-    var name = args[1];
-    var keys = LoadKeys(keysPath);
-    if (keys.TryGetValue(name, out var existing))
+    if (args.Length >= 2 && args[0] == "new-account")
     {
-        Console.WriteLine($"Account '{name}' already exists: {KeyPair.FromSecretSeed(existing).AccountId}");
+        var name = args[1];
+        var keys = LoadKeys(keysPath);
+        if (keys.TryGetValue(name, out var existing))
+        {
+            Console.WriteLine($"Account '{name}' already exists: {KeyPair.FromSecretSeed(existing).AccountId}");
+            return 0;
+        }
+
+        var keyPair = KeyPair.Random();
+        using var http = new HttpClient();
+        var response = await http.GetAsync($"{FriendbotUrl}/?addr={keyPair.AccountId}");
+        if (!response.IsSuccessStatusCode)
+        {
+            Console.WriteLine($"Friendbot failed: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            return 1;
+        }
+
+        keys[name] = keyPair.SecretSeed!;
+        SaveKeys(keysPath, keys);
+        Console.WriteLine($"Created and funded '{name}': {keyPair.AccountId}");
         return 0;
     }
 
-    var keyPair = KeyPair.Random();
-    using var http = new HttpClient();
-    var response = await http.GetAsync($"{FriendbotUrl}/?addr={keyPair.AccountId}");
-    if (!response.IsSuccessStatusCode)
+    if (args.Length >= 2 && args[0] == "address")
     {
-        Console.WriteLine($"Friendbot failed: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
-        return 1;
-    }
-
-    keys[name] = keyPair.SecretSeed!;
-    SaveKeys(keysPath, keys);
-    Console.WriteLine($"Created and funded '{name}': {keyPair.AccountId}");
-    return 0;
-}
-
-if (args.Length >= 2 && args[0] == "address")
-{
-    var keys = LoadKeys(keysPath);
-    if (!keys.TryGetValue(args[1], out var seed))
-    {
-        Console.WriteLine($"Unknown account '{args[1]}'. Run new-account first.");
-        return 1;
-    }
-    Console.WriteLine(KeyPair.FromSecretSeed(seed).AccountId);
-    return 0;
-}
-
-if (args.Length >= 5 && args[0] == "pay")
-{
-    var fromName = args[1];
-    var destination = args[2];
-    var amount = args[3];
-    var memo = args[4];
-    var asset = args.Length >= 6 ? ParseAsset(args[5]) : new AssetTypeNative();
-    var keys = LoadKeys(keysPath);
-    if (!keys.TryGetValue(fromName, out var seed))
-    {
-        Console.WriteLine($"Unknown account '{fromName}'. Run new-account first.");
-        return 1;
-    }
-
-    var source = KeyPair.FromSecretSeed(seed);
-    var server = new Server(HorizonUrl);
-    var account = await server.Accounts.Account(source.AccountId);
-    var transaction = new TransactionBuilder(account)
-        .AddOperation(new PaymentOperation(KeyPair.FromAccountId(destination), asset, amount))
-        .AddMemo(Memo.Text(memo))
-        .Build();
-    transaction.Sign(source, Network.Test());
-    var result = await server.SubmitTransaction(transaction);
-    if (result is { IsSuccess: true })
-    {
-        Console.WriteLine($"Payment sent. Transaction hash: {result.Hash}");
+        Console.WriteLine(LoadAccount(keysPath, args[1]).AccountId);
         return 0;
     }
 
-    Console.WriteLine($"Payment failed: {result?.ResultXdr}");
+    if (args.Length >= 5 && args[0] == "pay")
+    {
+        var destination = args[2];
+        var amount = TestnetPayments.ReadAmount(args[3]);
+        var memo = args[4];
+        var assetCode = args.Length >= 6 ? args[5].ToUpperInvariant() : "XLM";
+        var operation = new PaymentOperation(KeyPair.FromAccountId(destination), ParseAsset(assetCode), amount);
+        var source = LoadAccount(keysPath, args[1]);
+        Console.WriteLine($"Paying {amount} {assetCode} to {destination} with memo \"{memo}\"...");
+        Console.WriteLine($"Payment sent. Transaction hash: {await TestnetPayments.Send(new Server(HorizonUrl), source, operation, memo)}");
+        return 0;
+    }
+
+    if (args.Length >= 3 && args[0] == "trust")
+    {
+        var operation = new ChangeTrustOperation(ParseAsset(args[2]));
+        var source = LoadAccount(keysPath, args[1]);
+        Console.WriteLine($"Trustline added. Transaction hash: {await TestnetPayments.Send(new Server(HorizonUrl), source, operation, null)}");
+        return 0;
+    }
+
+    if (args.Length >= 8 && args[0] == "pay-path")
+    {
+        // The customer sends <send-asset> (at most <send-max>) and the store receives exactly
+        // <dest-amount> of <dest-asset>, converted on the Stellar DEX (direct trade, no path).
+        var destination = args[2];
+        var destAmount = TestnetPayments.ReadAmount(args[3]);
+        var memo = args[4];
+        var sendMax = TestnetPayments.ReadAmount(args[7]);
+        var operation = new PathPaymentStrictReceiveOperation(ParseAsset(args[6]), sendMax, KeyPair.FromAccountId(destination), ParseAsset(args[5]), destAmount, null);
+        var source = LoadAccount(keysPath, args[1]);
+        Console.WriteLine($"Paying {destAmount} {args[5].ToUpperInvariant()} to {destination} with at most {sendMax} {args[6].ToUpperInvariant()} and memo \"{memo}\"...");
+        Console.WriteLine($"Path payment sent. Transaction hash: {await TestnetPayments.Send(new Server(HorizonUrl), source, operation, memo)}");
+        return 0;
+    }
+
+    if (args.Length >= 3 && args[0] == "sign")
+    {
+        // Signs an unsigned transaction (base64 XDR) the way a browser wallet would, and prints the signed XDR.
+        var source = LoadAccount(keysPath, args[1]);
+        var transaction = Transaction.FromEnvelopeXdr(args[2]);
+        transaction.Sign(source, Network.Test());
+        Console.WriteLine(transaction.ToEnvelopeXdrBase64());
+        return 0;
+    }
+
+    Console.WriteLine("Usage:");
+    Console.WriteLine("  setup");
+    Console.WriteLine("  pay-invoice <invoice-id> [XLM|USDC|EURC]");
+    Console.WriteLine("  new-account <name>");
+    Console.WriteLine("  address <name>");
+    Console.WriteLine("  trust <name> <USDC|EURC>");
+    Console.WriteLine("  pay <from-name> <destination-G-address> <amount> <memo> [XLM|USDC|EURC]");
+    Console.WriteLine("  pay-path <from-name> <destination-G-address> <dest-amount> <memo> <dest-asset> <send-asset> <send-max>");
+    Console.WriteLine("  sign <name> <unsigned-transaction-xdr>");
     return 1;
 }
-
-if (args.Length >= 3 && args[0] == "trust")
-{
-    var keys = LoadKeys(keysPath);
-    if (!keys.TryGetValue(args[1], out var seed))
-    {
-        Console.WriteLine($"Unknown account '{args[1]}'. Run new-account first.");
-        return 1;
-    }
-
-    var source = KeyPair.FromSecretSeed(seed);
-    var server = new Server(HorizonUrl);
-    var account = await server.Accounts.Account(source.AccountId);
-    var transaction = new TransactionBuilder(account)
-        .AddOperation(new ChangeTrustOperation(ParseAsset(args[2])))
-        .Build();
-    transaction.Sign(source, Network.Test());
-    var result = await server.SubmitTransaction(transaction);
-    if (result is { IsSuccess: true })
-    {
-        Console.WriteLine($"Trustline added. Transaction hash: {result.Hash}");
-        return 0;
-    }
-
-    Console.WriteLine($"Trustline failed: {result?.ResultXdr}");
-    return 1;
-}
-if (args.Length >= 8 && args[0] == "pay-path")
-{
-    // The customer sends <send-asset> (at most <send-max>) and the store receives exactly
-    // <dest-amount> of <dest-asset>, converted on the Stellar DEX (direct trade, no path).
-    var fromName = args[1];
-    var destination = args[2];
-    var destAmount = args[3];
-    var memo = args[4];
-    var destAsset = ParseAsset(args[5]);
-    var sendAsset = ParseAsset(args[6]);
-    var sendMax = args[7];
-    var keys = LoadKeys(keysPath);
-    if (!keys.TryGetValue(fromName, out var seed))
-    {
-        Console.WriteLine($"Unknown account '{fromName}'. Run new-account first.");
-        return 1;
-    }
-
-    var source = KeyPair.FromSecretSeed(seed);
-    var server = new Server(HorizonUrl);
-    var account = await server.Accounts.Account(source.AccountId);
-    var transaction = new TransactionBuilder(account)
-        .AddOperation(new PathPaymentStrictReceiveOperation(sendAsset, sendMax, KeyPair.FromAccountId(destination), destAsset, destAmount, null))
-        .AddMemo(Memo.Text(memo))
-        .Build();
-    transaction.Sign(source, Network.Test());
-    var result = await server.SubmitTransaction(transaction);
-    if (result is { IsSuccess: true })
-    {
-        Console.WriteLine($"Path payment sent. Transaction hash: {result.Hash}");
-        return 0;
-    }
-
-    Console.WriteLine($"Path payment failed: {result?.ResultXdr}");
-    return 1;
-}
-if (args.Length >= 3 && args[0] == "sign")
-{
-    // Signs an unsigned transaction (base64 XDR) the way a browser wallet would, and prints the signed XDR.
-    var keys = LoadKeys(keysPath);
-    if (!keys.TryGetValue(args[1], out var seed))
-    {
-        Console.WriteLine($"Unknown account '{args[1]}'. Run new-account first.");
-        return 1;
-    }
-
-    var transaction = Transaction.FromEnvelopeXdr(args[2]);
-    transaction.Sign(KeyPair.FromSecretSeed(seed), Network.Test());
-    Console.WriteLine(transaction.ToEnvelopeXdrBase64());
-    return 0;
-}
-
-Console.WriteLine("Usage:");
-Console.WriteLine("  setup");
-Console.WriteLine("  pay-invoice <invoice-id> [XLM|USDC|EURC]");
-Console.WriteLine("  new-account <name>");
-Console.WriteLine("  address <name>");
-Console.WriteLine("  trust <name> <USDC|EURC>");
-Console.WriteLine("  pay <from-name> <destination-G-address> <amount> <memo> [XLM|USDC|EURC]");
-Console.WriteLine("  pay-path <from-name> <destination-G-address> <dest-amount> <memo> <dest-asset> <send-asset> <send-max>");
-Console.WriteLine("  sign <name> <unsigned-transaction-xdr>");
-return 1;
 
 // Prepares a new demo server: two funded testnet accounts, a store that accepts XLM and USDC, and two invoices.
 static async Task SetUpDemo(DemoStore demo, string keysPath)
@@ -208,7 +141,7 @@ static async Task SetUpDemo(DemoStore demo, string keysPath)
     var usdc = (AssetTypeCreditAlphaNum)ParseAsset("USDC");
     var account = await new Server(HorizonUrl).Accounts.Account(merchant.AccountId);
     if (!account.Balances.Any(b => b.AssetCode == usdc.Code && b.AssetIssuer == usdc.Issuer))
-        await Submit(merchant, new ChangeTrustOperation(usdc), null);
+        await TestnetPayments.Send(new Server(HorizonUrl), merchant, new ChangeTrustOperation(usdc), null);
 
     var login = await demo.Prepare(merchant.AccountId);
     var xlmInvoice = await demo.CreateInvoice(1, "USD", "XLM-STELLAR");
@@ -277,7 +210,7 @@ static async Task PayInvoice(DemoStore demo, string keysPath, string invoiceId, 
         }
     }
 
-    var hash = await Submit(customer, operation, request.Memo);
+    var hash = await TestnetPayments.Send(new Server(HorizonUrl), customer, operation, request.Memo);
     Console.WriteLine($"Sent: https://stellar.expert/explorer/testnet/tx/{hash}");
     for (var second = 0; second < 60; second++)
     {
@@ -313,19 +246,10 @@ static async Task<KeyPair> GetOrCreateAccount(string keysPath, string name)
     return keyPair;
 }
 
-static async Task<string> Submit(KeyPair source, Operation operation, string? memo)
-{
-    var server = new Server(HorizonUrl);
-    var builder = new TransactionBuilder(await server.Accounts.Account(source.AccountId)).AddOperation(operation);
-    if (memo != null)
-        builder.AddMemo(Memo.Text(memo));
-    var transaction = builder.Build();
-    transaction.Sign(source, Network.Test());
-    var result = await server.SubmitTransaction(transaction);
-    return result is { IsSuccess: true }
-        ? result.Hash!
-        : throw new InvalidOperationException($"Stellar refused the transaction: {result?.ResultXdr}");
-}
+static KeyPair LoadAccount(string keysPath, string name) =>
+    LoadKeys(keysPath).TryGetValue(name, out var seed)
+        ? KeyPair.FromSecretSeed(seed)
+        : throw new InvalidOperationException($"Unknown account '{name}'. Run new-account first.");
 
 static Dictionary<string, string> LoadKeys(string path) =>
     File.Exists(path)

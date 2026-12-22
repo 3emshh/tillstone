@@ -14,6 +14,7 @@ using Newtonsoft.Json;
 using StellarDotnetSdk.Accounts;
 using Tillstone.Controllers;
 using Tillstone.Payments;
+using Tillstone.Services;
 using StoreData = BTCPayServer.Data.StoreData;
 
 namespace Tillstone.Tests;
@@ -42,7 +43,7 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
             stores = new StoreRepository(database.Tester.CreateContextFactory(), new JsonSerializerSettings(), database.Tester.CreateEventAggregator(), null!);
         }
         controller = new UIStellarStoreController(stores!, handlers,
-            Network, new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(horizon)), NullStringLocalizer.Instance)
+            Network, new HorizonClient(new HttpClient(horizon), Network.HorizonUrl), NullStringLocalizer.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
             TempData = new TempDataDictionary(new DefaultHttpContext(), new NoTempData())

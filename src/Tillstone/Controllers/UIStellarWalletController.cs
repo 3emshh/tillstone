@@ -14,7 +14,6 @@ using StellarDotnetSdk.Accounts;
 using StellarDotnetSdk.Assets;
 using StellarDotnetSdk.Memos;
 using StellarDotnetSdk.Operations;
-using StellarDotnetSdk.Requests;
 using StellarDotnetSdk.Responses;
 using StellarDotnetSdk.Transactions;
 using Tillstone.Payments;
@@ -34,7 +33,7 @@ namespace Tillstone.Controllers;
 [Storefront]
 [Route("tillstone/stellar/i/{invoiceId}")]
 public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network, StellarDotnetSdk.Server server,
-    NicolasDorier.RateLimits.IRateLimitService rateLimits, IStringLocalizer localizer) : Controller
+    HorizonClient horizon, NicolasDorier.RateLimits.IRateLimitService rateLimits, IStringLocalizer localizer) : Controller
 {
     // The most the customer can pay as network fee, in stroops (0.02 XLM). Stellar charges only what is
     // needed at that moment; the SDK default of 100 can be refused when the network is busy.
@@ -74,26 +73,24 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         if (due <= 0)
             return Refuse(localizer["Nothing is due on this invoice."]);
 
-        AccountResponse account;
+        StellarAccount account;
         try
         {
-            account = await server.Accounts.Account(from);
-        }
-        catch (HttpResponseException e) when (e.StatusCode == 404)
-        {
-            return Refuse(localizer["This wallet account does not exist on Stellar {0}.", network.Name]);
+            account = await horizon.GetAccount(from, HttpContext.RequestAborted);
         }
         catch (Exception)
         {
             return Refuse(localizer["Could not reach Stellar to prepare the payment. Try again."]);
         }
+        if (account is null)
+            return Refuse(localizer["This wallet account does not exist on Stellar {0}.", network.Name]);
 
         var amount = Format(due);
         var destination = KeyPair.FromAccountId(prompt.Destination);
         var destAsset = ToSdkAsset(asset);
         Operation operation;
         LocalizedString approve;
-        if (asset.Issuer.Length == 0 || HoldsEnough(account, asset, due))
+        if (asset.Issuer.Length == 0 || account.Spendable(asset) >= due)
         {
             operation = new PaymentOperation(destination, destAsset, amount);
             approve = localizer["Approve the payment in your wallet: {0}.", $"{amount} {asset.Code}"];
@@ -125,7 +122,7 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
             approve = localizer["Approve the payment in your wallet: at most {0}.", $"{sendMax} XLM"];
         }
 
-        var transaction = new TransactionBuilder(account)
+        var transaction = new TransactionBuilder(new Account(from, account.Sequence))
             .SetFee(MaxFee)
             .AddOperation(operation)
             .AddMemo(Memo.Text(memo))
@@ -253,10 +250,6 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         asset.Issuer.Length == 0
             ? new AssetTypeNative()
             : new AssetTypeCreditAlphaNum4(asset.Code, asset.Issuer);
-
-    private static bool HoldsEnough(AccountResponse account, StellarAsset asset, decimal due) =>
-        account.Balances.Any(b => b.AssetCode == asset.Code && b.AssetIssuer == asset.Issuer
-                                  && decimal.Parse(b.BalanceString, CultureInfo.InvariantCulture) >= due);
 
     private static decimal RoundUp(decimal value) => decimal.Ceiling(value * 10_000_000m) / 10_000_000m;
 

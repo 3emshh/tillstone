@@ -22,7 +22,7 @@ namespace Tillstone.Controllers;
 [Route("stores/{storeId}/tillstone/stellar")]
 [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [Authorize(Policy = Policies.CanModifyStoreSettings, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
-public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network, StellarDotnetSdk.Server server,
+public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network, HorizonClient horizon,
     IStringLocalizer localizer) : Controller
 {
     [HttpGet("")]
@@ -118,14 +118,13 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             return;
         try
         {
-            var account = await server.Accounts.Account(vm.Address);
-            vm.AccountFound = true;
+            // Not RequestAborted: a merchant who closes the page while saving would then skip this check.
+            var account = await horizon.GetAccount(vm.Address, System.Threading.CancellationToken.None);
+            vm.AccountFound = account != null;
+            if (account is null)
+                return;
             foreach (var asset in vm.Assets.Where(a => a.Asset.Issuer.Length > 0))
-                asset.HasTrustline = account.Balances.Any(b => asset.Asset.Matches(b.AssetType, b.AssetCode, b.AssetIssuer));
-        }
-        catch (StellarDotnetSdk.Requests.HttpResponseException e) when (e.StatusCode == 404)
-        {
-            vm.AccountFound = false;
+                asset.HasTrustline = account.HasTrustline(asset.Asset);
         }
         catch (Exception)
         {

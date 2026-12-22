@@ -12,6 +12,7 @@ using StellarDotnetSdk.Operations;
 using StellarDotnetSdk.Transactions;
 using Tillstone.Controllers;
 using Tillstone.Payments;
+using Tillstone.Services;
 
 namespace Tillstone.Tests;
 
@@ -49,7 +50,7 @@ public class WalletSubmitTests(ListenerDatabase database)
         var rateLimits = new ServiceCollection().AddRateLimits().BuildServiceProvider();
         new Plugin().Execute(null!, rateLimits);
         var controller = new UIStellarWalletController(invoices, Network, new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(horizon)),
-            rateLimits.GetRequiredService<IRateLimitService>(), NullStringLocalizer.Instance)
+            new HorizonClient(new HttpClient(horizon), Network.HorizonUrl), rateLimits.GetRequiredService<IRateLimitService>(), NullStringLocalizer.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
