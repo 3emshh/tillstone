@@ -75,4 +75,30 @@ public partial class CheckoutWalletButtonTests
     {
         Assert.Equal(expected, Is(isShown, Show(isUnsetTopUp)));
     }
+
+    [Fact]
+    public void TheButtonStaysOffAfterAPaymentUntilThePageIsReloaded()
+    {
+        var checkout = Show();
+        Assert.False(Is(isDisabled, checkout));
+
+        Pay(checkout);
+
+        Assert.Equal("build,submit", page.Evaluate("requests.join()").AsString());
+        Assert.True(Is(isDisabled, checkout));
+        // Vue makes a new component when the customer picks another payment method and comes back.
+        Assert.True(Is(isDisabled, Show()));
+    }
+
+    [Fact]
+    public void TheButtonWorksAgainAfterARefusedPayment()
+    {
+        page.Execute("submitError = 'Stellar refused the payment (tx_failed).'");
+        var checkout = Show();
+
+        Pay(checkout);
+
+        Assert.Equal("Stellar refused the payment (tx_failed).", checkout.Get("walletMessage").AsString());
+        Assert.False(Is(isDisabled, checkout));
+    }
 }

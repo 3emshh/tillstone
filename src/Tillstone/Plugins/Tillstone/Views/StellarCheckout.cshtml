@@ -40,7 +40,7 @@
             Always include the memo. Without it, the payment cannot be matched to this invoice.
         </div>
         <div v-if="walletAvailable && !model.isUnsetTopUp" class="mt-3">
-            <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy" v-on:click="payWithWallet" v-text="walletBusy ? 'Waiting for your wallet...' : 'Pay with Varial'"></button>
+            <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy || walletPaid" v-on:click="payWithWallet" v-text="walletBusy ? 'Waiting for your wallet...' : walletPaid ? 'Payment sent' : 'Pay with Varial'"></button>
             <p v-if="model.paymentMethodId === 'USDC-STELLAR'" class="small text-center text-muted mt-2 mb-0" id="TillstoneUsdcHint" v-text="`No USDC? Varial can pay with XLM, and the store still receives exactly ${model.due} USDC.`"></p>
             <p v-if="walletMessage" class="small text-center mt-2 mb-0" :class="walletError ? 'text-danger' : 'text-muted'" v-text="walletMessage" id="TillstoneWalletMessage"></p>
         </div>
@@ -53,6 +53,8 @@
     (function () {
         // BTCPay's checkout page defines window.exports, so the SDK registers itself there instead of on window.
         window.freighterApi = window.freighterApi || (window.exports && window.exports.freighterApi);
+        // Outside the component, because Vue makes a new one when the customer switches to another payment method and back.
+        let paymentSent = false;
         const walletApiBase = "@Url.Content("~/tillstone/stellar/i/")";
 
         async function postJson(url, body) {
@@ -74,7 +76,7 @@
                 qrcode: VueQrcode
             },
             data() {
-                return { walletAvailable: false, walletBusy: false, walletMessage: "", walletError: false };
+                return { walletAvailable: false, walletBusy: false, walletMessage: "", walletError: false, walletPaid: paymentSent };
             },
             async mounted() {
                 // Show the button only when the Varial (formerly Freighter) extension answers.
@@ -109,6 +111,8 @@
                         if (signed.error || !signed.signedTxXdr)
                             throw new Error((signed.error && signed.error.message) || "The payment was not approved in the wallet.");
                         await postJson(url + "/submit", { paymentMethodId, xdr: signed.signedTxXdr });
+                        // Until the listener has seen this payment, the server would build the same payment again.
+                        this.walletPaid = paymentSent = true;
                         this.walletMessage = "Payment sent. This page updates as soon as Stellar confirms it.";
                     } catch (e) {
                         this.walletError = true;
