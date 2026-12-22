@@ -140,8 +140,8 @@ To refund a payment, the wallet needs the account you want to refund from. Open 
 docker compose -f demo/docker-compose.yml down
 ```
 
-The data of BTCPay and the testnet keys stay in Docker volumes, and `up -d` starts the demo again with the same data. You then have to log in to BTCPay again. To delete them too:
+The data of BTCPay and the testnet keys stay in Docker volumes, and `up -d` starts the demo again with the same data. You then have to log in to BTCPay again. To delete them too, use this command. The profile is needed for the volume with the keys.
 
 ```sh
-docker compose -f demo/docker-compose.yml down -v
+docker compose -f demo/docker-compose.yml --profile tools down -v
 ```

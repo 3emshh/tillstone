@@ -56,7 +56,7 @@ Then turn on "Accept EURC (Circle)" under Wallets > Stellar and save. New invoic
 
 **Change the language.** Open Translations in the menu at the top right, install Dutch or French and select it. The Stellar screens and the checkout follow.
 
-**Stop.** Your data stays in Docker volumes. `up -d` starts the demo again, and you then log in again. Add `-v` to delete the data too.
+**Stop.** Your data stays in Docker volumes. `up -d` starts the demo again, and you then log in again. To delete the data too, see [Stop](docs/manual-setup.md#stop).
 
 ```sh
 docker compose -f demo/docker-compose.yml down
