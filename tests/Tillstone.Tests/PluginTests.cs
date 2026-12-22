@@ -106,16 +106,25 @@ public class PaymentLinkTests
     public void XlmLink()
     {
         Assert.Equal(
-            $"web+stellar:pay?destination={Destination}&amount=10&memo=519431945115436934&memo_type=MEMO_TEXT",
-            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet.Xlm, Destination, 10m, "519431945115436934"));
+            $"web+stellar:pay?destination={Destination}&amount=10&memo=519431945115436934&memo_type=MEMO_TEXT&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015",
+            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet, StellarNetwork.Testnet.Xlm, Destination, 10m, "519431945115436934"));
     }
 
     [Fact]
     public void UsdcLinkNamesTheAsset()
     {
         Assert.Equal(
-            $"web+stellar:pay?destination={Destination}&amount=1&asset_code=USDC&asset_issuer=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5&memo=10493967583385401184&memo_type=MEMO_TEXT",
-            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet.Usdc, Destination, 1.0000000m, "10493967583385401184"));
+            $"web+stellar:pay?destination={Destination}&amount=1&asset_code=USDC&asset_issuer=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5&memo=10493967583385401184&memo_type=MEMO_TEXT&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015",
+            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet, StellarNetwork.Testnet.Usdc, Destination, 1.0000000m, "10493967583385401184"));
+    }
+
+    // SEP-0007 asks for the passphrase of every network except the public one.
+    [Fact]
+    public void MainnetLinkNamesNoNetwork()
+    {
+        Assert.Equal(
+            $"web+stellar:pay?destination={Destination}&amount=10&memo=519431945115436934&memo_type=MEMO_TEXT",
+            StellarPaymentLinkExtension.BuildLink(StellarNetwork.Mainnet, StellarNetwork.Mainnet.Xlm, Destination, 10m, "519431945115436934"));
     }
 
     [Fact]
@@ -127,7 +136,7 @@ public class PaymentLinkTests
             CultureInfo.CurrentCulture = new CultureInfo("nl-BE");
             Assert.Equal(
                 $"web+stellar:pay?destination={Destination}&amount=0.4516597",
-                StellarPaymentLinkExtension.BuildLink(StellarNetwork.Testnet.Xlm, Destination, 0.45165974m, ""));
+                StellarPaymentLinkExtension.BuildLink(StellarNetwork.Mainnet, StellarNetwork.Mainnet.Xlm, Destination, 0.45165974m, ""));
         }
         finally
         {
