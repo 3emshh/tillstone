@@ -2,17 +2,30 @@
 
 [![Build and test](https://github.com/3emshh/tillstone/actions/workflows/build.yml/badge.svg)](https://github.com/3emshh/tillstone/actions/workflows/build.yml)
 
-Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org), for stores that want to accept payments on the Stellar network in XLM, USDC and EURC. Payments go straight to the store's own Stellar account. Tillstone never asks for a secret key and never holds funds.
+Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org), the self-hosted payment server. It lets a store accept XLM, USDC and EURC on the Stellar network, straight into its own Stellar account. A customer who only has XLM can pay a USDC invoice: Stellar converts it in the same payment, and the store receives the exact USDC amount. Tillstone never asks for a secret key and never holds funds.
 
 > **Status:** hackathon build for Stellar Hacks: Full Orbit (December 2026). Real payments have only been tested on Stellar **testnet**. On a BTCPay Server that runs on mainnet, Tillstone uses Stellar mainnet and real money, but it has not had a security review yet. Do not use it with real money yet.
 
 <p>
   <img src="docs/images/checkout.png" width="200" alt="Checkout of an invoice of 1 USDC with a choice of XLM, EURC or USDC, a QR code, and the address, memo and amount, each with a copy button">
-  <img src="docs/images/payments-without-an-invoice.png" width="300" alt="Page with three Stellar payments that are on no invoice, each with the reason and a button to link it to an invoice">
+  <img src="docs/images/payments-without-an-invoice.png" width="300" alt="Page with two Stellar payments that are on no invoice, each with the reason and a button to link it to an invoice">
   <img src="docs/images/refund.png" width="300" alt="Refund page with the customer's address and the amount filled in, and a button to continue with the Varial wallet">
 </p>
 
 ## Try it
+
+### In your browser, without installing anything
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/3emshh/tillstone?quickstart=1)
+
+You need a GitHub account, and this uses the Codespaces hours of that account.
+
+1. Open the codespace with the button above. Click "Trust Folder & Continue" if VS Code asks for it.
+2. The terminal then shows the login, two checkout links and the commands that pay them. If nothing happens, run `bash demo/codespace.sh`.
+3. Open a checkout link and run its command. The checkout changes to paid a few seconds later.
+4. Stop the codespace at https://github.com/codespaces when you are done.
+
+### On your own computer, with Docker
 
 You need git and Docker with Docker Compose. The ready-made images are for x86-64 processors.
 
@@ -34,7 +47,7 @@ Open a link and run its command. The checkout changes to paid a few seconds late
 
 ## Try the rest
 
-Log in at http://localhost:14142 with the login that `setup` printed. Run `setup` again when you need two new invoices.
+Log in at http://localhost:14142 with the login that `setup` printed. Run `setup` again when you need two new invoices. In a codespace, log in at the address that the terminal shows after "The demo is ready", and run `bash demo/codespace.sh` for new invoices.
 
 **Link a payment without a memo.** Open the checkout of an unpaid invoice, choose XLM, and send that amount without the memo. The `" "` stands for no memo.
 
