@@ -54,7 +54,7 @@
                 }
                 else
                 {
-                    <span>There are no payments without an invoice in the @(Model.IsOlder ? "next" : "latest") @list.Page.Read operations on this address.</span>
+                    <span>There are no payments without an invoice in the @(Model.IsOlder ? "next" : "latest") @(list.Page.Read == 1 ? "operation" : $"{list.Page.Read} operations") on this address.</span>
                 }
             </p>
         }
