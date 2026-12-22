@@ -178,6 +178,8 @@ On every push to main, GitHub Actions runs all tests and builds `Tillstone.btcpa
 - Unlinking a payment. A payment that was linked to the wrong invoice stays there.
 - Showing everything that reaches an address. The page with payments that are on no invoice leaves out the XLM that created the account, account merges, claimable balances, and contract calls that Horizon reports as a mint instead of a transfer. It only reads the address in the store's settings now, not an address the store used before.
 - A payment that BTCPay keeps refusing to save. The listener retries it forever, and every later payment to that address waits behind it, also for other stores with the same address.
+- Protection for the former address of a store. When a store moves to a new address, another store on the same server can fill in the old one, link a payment without a memo that arrived there, and get its own invoice settled that way. No money moves, but the first store can no longer record that payment.
+- Protection against paying a refund twice when Horizon's servers disagree. If one server is more than 5 minutes behind another, a refund that did arrive can show as failed. A merchant who then prepares and signs it again pays the customer twice. This was only seen with a simulated Horizon. When a refund shows as failed, look up its transaction before you make a new one.
 - A limit per user. The 3 addresses per round are counted per store, so someone who makes many stores on the same server can still slow the listener down.
 - A setting for your own Horizon server, see [Many stores on one server](#many-stores-on-one-server).
 - Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.
