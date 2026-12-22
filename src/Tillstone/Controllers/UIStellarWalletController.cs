@@ -12,10 +12,10 @@ using StellarDotnetSdk.Accounts;
 using StellarDotnetSdk.Assets;
 using StellarDotnetSdk.Memos;
 using StellarDotnetSdk.Operations;
-using StellarDotnetSdk.Requests;
 using StellarDotnetSdk.Responses;
 using StellarDotnetSdk.Transactions;
 using Tillstone.Payments;
+using Tillstone.Services;
 using TimeBounds = StellarDotnetSdk.Transactions.TimeBounds;
 
 namespace Tillstone.Controllers;
@@ -29,7 +29,7 @@ namespace Tillstone.Controllers;
 [IgnoreAntiforgeryToken]
 [Route("tillstone/stellar/i/{invoiceId}")]
 public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network, StellarDotnetSdk.Server server,
-    NicolasDorier.RateLimits.IRateLimitService rateLimits) : Controller
+    HorizonClient horizon, NicolasDorier.RateLimits.IRateLimitService rateLimits) : Controller
 {
     // The most the customer can pay as network fee, in stroops (0.02 XLM). Stellar charges only what is
     // needed at that moment; the SDK default of 100 can be refused when the network is busy.
@@ -68,19 +68,17 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         if (due <= 0)
             return BadRequest(new { error = "Nothing is due on this invoice." });
 
-        AccountResponse account;
+        StellarAccount account;
         try
         {
-            account = await server.Accounts.Account(from);
-        }
-        catch (HttpResponseException e) when (e.StatusCode == 404)
-        {
-            return BadRequest(new { error = $"This wallet account does not exist on Stellar {network.Name}." });
+            account = await horizon.GetAccount(from, HttpContext.RequestAborted);
         }
         catch (Exception)
         {
             return BadRequest(new { error = "Could not reach Stellar to prepare the payment. Try again." });
         }
+        if (account is null)
+            return BadRequest(new { error = $"This wallet account does not exist on Stellar {network.Name}." });
 
         var amount = Format(due);
         var destination = KeyPair.FromAccountId(prompt.Destination);
@@ -119,7 +117,7 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
             paysWith = $"at most {sendMax} XLM";
         }
 
-        var transaction = new TransactionBuilder(account)
+        var transaction = new TransactionBuilder(new Account(from, account.Sequence))
             .SetFee(MaxFee)
             .AddOperation(operation)
             .AddMemo(Memo.Text(memo))
@@ -241,9 +239,9 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
             ? new AssetTypeNative()
             : new AssetTypeCreditAlphaNum4(asset.Code, asset.Issuer);
 
-    private static bool HoldsEnough(AccountResponse account, StellarAsset asset, decimal due) =>
+    private static bool HoldsEnough(StellarAccount account, StellarAsset asset, decimal due) =>
         account.Balances.Any(b => b.AssetCode == asset.Code && b.AssetIssuer == asset.Issuer
-                                  && decimal.Parse(b.BalanceString, CultureInfo.InvariantCulture) >= due);
+                                  && b.Amount >= due);
 
     private static decimal RoundUp(decimal value) => decimal.Ceiling(value * 10_000_000m) / 10_000_000m;
 

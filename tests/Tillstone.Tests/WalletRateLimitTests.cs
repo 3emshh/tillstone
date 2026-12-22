@@ -22,7 +22,7 @@ public class WalletRateLimitTests
     // Without a payment method the endpoint answers 400 before it needs the database or Horizon.
     private async Task<bool> IsAllowed(string? address, bool submit = false)
     {
-        var controller = new UIStellarWalletController(null!, StellarNetwork.Testnet, null!, rateLimits)
+        var controller = new UIStellarWalletController(null!, StellarNetwork.Testnet, null!, null!, rateLimits)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

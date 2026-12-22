@@ -828,7 +828,8 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     // Helpers
 
     private StellarRefundService CreateRefunds(FakeRefundHorizon refundHorizon) => new(new StellarRefundStore(invoices), handlers, Network,
-        new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(refundHorizon)), new MemoryCache(new MemoryCacheOptions()), NullLogger<StellarRefundService>.Instance);
+        new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(refundHorizon)), new HorizonClient(new HttpClient(refundHorizon), Network.HorizonUrl),
+        new MemoryCache(new MemoryCacheOptions()), NullLogger<StellarRefundService>.Instance);
 
     // Signs and sends a refund of the payment with this Id. Returns what the merchant sends.
     private async Task<string> Refund(StellarRefundService refunds, InvoiceEntity invoice, KeyPair merchant, KeyPair customer, decimal amount)
