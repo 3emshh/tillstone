@@ -112,7 +112,7 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
                 .OrderBy(p => decimal.Parse(p.SourceAmount, CultureInfo.InvariantCulture))
                 .FirstOrDefault();
             if (best is null)
-                return BadRequest(new { error = $"{asset.Code} cannot be bought with XLM on Stellar right now." });
+                return BadRequest(new { error = $"To pay this invoice you need {amount} {asset.Code}. Your wallet has less, and Stellar cannot convert XLM to {asset.Code} right now." });
             // Allow 2% price movement between now and the moment the customer signs.
             var sendMax = Format(RoundUp(decimal.Parse(best.SourceAmount, CultureInfo.InvariantCulture) * 1.02m));
             operation = new PathPaymentStrictReceiveOperation(new AssetTypeNative(), sendMax, destination, destAsset, amount, best.Path.ToArray());
