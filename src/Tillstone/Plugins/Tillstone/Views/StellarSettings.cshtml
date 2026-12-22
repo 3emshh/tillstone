@@ -20,6 +20,12 @@
         {
             <div class="alert alert-warning" role="note" id="TillstoneNetworkNote">This BTCPay Server runs on a test network, so Tillstone uses Stellar <strong>testnet</strong>. Test coins only.</div>
         }
+        @if (Model.OtherUsdcAddress != null)
+        {
+            <div class="alert alert-warning" role="note" id="TillstoneOtherUsdcAddress">
+                USDC payments go to another address than XLM payments: <span class="font-monospace text-break">@Model.OtherUsdcAddress</span>. The address below is the one for XLM. This page can only save one address for both.
+            </div>
+        }
         <form method="post">
             <div class="form-group mb-3">
                 <label asp-for="Address" class="form-label"></label>
@@ -59,6 +65,14 @@
             else
             {
                 <div class="mb-4"></div>
+            }
+            @if (Model.OtherUsdcAddress != null)
+            {
+                <div class="d-flex align-items-center mb-2">
+                    <input asp-for="ReplaceBothAddresses" type="checkbox" class="btcpay-toggle me-3" />
+                    <label asp-for="ReplaceBothAddresses" class="form-check-label"></label>
+                </div>
+                <p class="mb-4"><span asp-validation-for="ReplaceBothAddresses" class="text-danger"></span></p>
             }
             <button type="submit" class="btn btn-primary" id="SaveStellar">Save</button>
         </form>

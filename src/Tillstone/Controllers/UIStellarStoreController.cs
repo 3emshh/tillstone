@@ -27,13 +27,13 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
     {
         var store = HttpContext.GetStoreData();
         var blob = store.GetStoreBlob();
-        var xlm = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(network.Xlm.PaymentMethodId, handlers);
-        var usdc = store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(network.Usdc.PaymentMethodId, handlers);
+        var (xlm, usdc) = GetConfigs(store);
         var vm = new StellarSettingsViewModel
         {
             Address = xlm?.Address ?? usdc?.Address ?? "",
             XlmEnabled = xlm != null && !blob.IsExcluded(network.Xlm.PaymentMethodId),
-            UsdcEnabled = usdc != null && !blob.IsExcluded(network.Usdc.PaymentMethodId)
+            UsdcEnabled = usdc != null && !blob.IsExcluded(network.Usdc.PaymentMethodId),
+            OtherUsdcAddress = OtherUsdcAddress(store)
         };
         await CheckAccount(vm);
         return View("StellarSettings", vm);
@@ -45,6 +45,7 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
     {
         var store = HttpContext.GetStoreData();
         vm.Address = (vm.Address ?? "").Trim();
+        vm.OtherUsdcAddress = OtherUsdcAddress(store);
         var error = StellarAddress.Validate(vm.Address);
         if (error != null)
         {
@@ -68,6 +69,12 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             return View("StellarSettings", vm);
         }
 
+        if (vm.OtherUsdcAddress != null && !vm.ReplaceBothAddresses)
+        {
+            ModelState.AddModelError(nameof(vm.ReplaceBothAddresses), "Not saved: XLM and USDC have different addresses now. Turn this on to use one address for both.");
+            return View("StellarSettings", vm);
+        }
+
         var blob = store.GetStoreBlob();
         foreach (var (asset, enabled) in new[] { (network.Xlm, vm.XlmEnabled), (network.Usdc, vm.UsdcEnabled) })
         {
@@ -83,6 +90,17 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             Message = "Stellar settings saved."
         });
         return RedirectToAction(nameof(Settings), new { storeId });
+    }
+
+    private (StellarPaymentMethodConfig Xlm, StellarPaymentMethodConfig Usdc) GetConfigs(StoreData store) =>
+        (store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(network.Xlm.PaymentMethodId, handlers),
+            store.GetPaymentMethodConfig<StellarPaymentMethodConfig>(network.Usdc.PaymentMethodId, handlers));
+
+    // Null when USDC has no address or the same one as XLM. BTCPay's API can set them apart, this screen cannot.
+    private string OtherUsdcAddress(StoreData store)
+    {
+        var (xlm, usdc) = GetConfigs(store);
+        return xlm is null || usdc is null || xlm.Address == usdc.Address ? null : usdc.Address;
     }
 
     // Does the account exist on this Stellar network, and can it hold Circle USDC?
