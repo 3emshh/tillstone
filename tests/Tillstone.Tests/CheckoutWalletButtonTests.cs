@@ -11,7 +11,7 @@ namespace Tillstone.Tests;
 public partial class CheckoutWalletButtonTests : IAsyncLifetime
 {
     private const string FakePage = """
-        var window = {}, VueQrcode = {}, component, requests = [], submitError = null, offline = null;
+        var window = {}, VueQrcode = {}, component, requests = [], submitAnswer = null, offline = null;
         var Vue = { component: (name, options) => component = options };
         window.freighterApi = {
             isConnected: async () => ({ isConnected: true }),
@@ -24,8 +24,8 @@ public partial class CheckoutWalletButtonTests : IAsyncLifetime
             requests.push(action);
             if (action === offline)
                 throw new TypeError("Failed to fetch");
-            if (action === "submit" && submitError)
-                return { ok: false, status: 400, json: async () => ({ error: submitError }) };
+            if (action === "submit" && submitAnswer)
+                return { ok: false, status: 400, json: async () => JSON.parse(submitAnswer) };
             return { ok: true, status: 200, json: async () => ({ xdr: "xdr", networkPassphrase: "test", approve: "Approve 1 XLM.", hash: "ab" }) };
         };
         async function show(model) {
@@ -42,6 +42,8 @@ public partial class CheckoutWalletButtonTests : IAsyncLifetime
     private string view = "";
     private string isShown = "";
     private string isDisabled = "";
+    private string buttonText = "";
+    private (string IsShown, string Text) message;
 
     public ValueTask InitializeAsync() => Load("en");
 
@@ -53,6 +55,9 @@ public partial class CheckoutWalletButtonTests : IAsyncLifetime
         view = await ViewRenderer.Render("StellarCheckout", new CheckoutModel(), language == "en" ? BTCPayServer.NullStringLocalizer.Instance : TestLocalizer.For(language));
         isShown = WebUtility.HtmlDecode(ShownWhen().Match(view).Groups[1].Value);
         isDisabled = WebUtility.HtmlDecode(DisabledWhen().Match(view).Groups[1].Value);
+        buttonText = WebUtility.HtmlDecode(ButtonText().Match(view).Groups[1].Value);
+        var match = Message().Match(view);
+        message = (WebUtility.HtmlDecode(match.Groups[1].Value), WebUtility.HtmlDecode(match.Groups[2].Value));
         page.Execute(FakePage);
         page.Execute(Script().Match(view).Groups[1].Value);
     }
@@ -62,6 +67,12 @@ public partial class CheckoutWalletButtonTests : IAsyncLifetime
 
     [GeneratedRegex("""id="TillstonePayWithWallet" :disabled="([^"]+)" """)]
     private static partial Regex DisabledWhen();
+
+    [GeneratedRegex("""id="TillstonePayWithWallet" [^>]*v-text="([^"]+)">""")]
+    private static partial Regex ButtonText();
+
+    [GeneratedRegex("""<p v-if="([^"]+)"[^>]* v-text="([^"]+)" id="TillstoneWalletMessage">""")]
+    private static partial Regex Message();
 
     [GeneratedRegex("""<p v-if="([^"]+)"[^>]* id="TillstonePayWithXlmHint" v-text="([^"]+)">""")]
     private static partial Regex Hint();
@@ -75,6 +86,13 @@ public partial class CheckoutWalletButtonTests : IAsyncLifetime
     private void Pay(JsValue checkout) => page.Invoke(page.Evaluate("instance => instance.payWithWallet()"), checkout).UnwrapIfPromise();
 
     private bool Is(string expression, JsValue checkout) => Evaluate("!!(" + expression + ")", checkout).AsBoolean();
+
+    // What the customer reads: the text on the button, and the message under it if there is one.
+    private (string Button, string? Message) Read(JsValue checkout) =>
+        (Evaluate(buttonText, checkout).AsString(), Is(message.IsShown, checkout) ? Evaluate(message.Text, checkout).AsString() : null);
+
+    // Vue leaves the attribute out for false, null and undefined only. An empty text also switches the button off.
+    private bool IsOff(JsValue checkout) => Evaluate(isDisabled, checkout) is var value && !(value.IsNull() || value.IsUndefined() || value.IsBoolean() && !value.AsBoolean());
 
     private JsValue Evaluate(string expression, JsValue checkout)
     {
@@ -109,7 +127,7 @@ public partial class CheckoutWalletButtonTests : IAsyncLifetime
 
     [Theory]
     [InlineData("build", "De winkel was niet bereikbaar om de betaling klaar te zetten. Er is niets verstuurd. Probeer het opnieuw.")]
-    [InlineData("submit", "Stellar heeft de betaling niet op tijd bevestigd. De betaling kan nog aankomen, dus betaal nu niet opnieuw.")]
+    [InlineData("submit", "Stellar heeft de betaling niet op tijd bevestigd. De betaling kan nog aankomen, dus betaal nu niet opnieuw. Is deze pagina na 10 minuten niet veranderd, laad hem dan opnieuw en probeer het nog een keer.")]
     public async Task WithoutAnAnswerFromTheStoreTheCustomerReadsWhetherThePaymentWasSent(string action, string expected)
     {
         await Load("nl");
@@ -118,32 +136,74 @@ public partial class CheckoutWalletButtonTests : IAsyncLifetime
 
         Pay(checkout);
 
-        Assert.Equal(expected, checkout.Get("walletMessage").AsString());
+        Assert.Equal(("Betalen met Varial", expected), Read(checkout));
+        Assert.Equal(action == "submit", IsOff(checkout));
     }
 
     [Fact]
     public void TheButtonStaysOffAfterAPaymentUntilThePageIsReloaded()
     {
         var checkout = Show();
-        Assert.False(Is(isDisabled, checkout));
+        Assert.False(IsOff(checkout));
 
         Pay(checkout);
 
         Assert.Equal("build,submit", page.Evaluate("requests.join()").AsString());
-        Assert.True(Is(isDisabled, checkout));
+        Assert.True(IsOff(checkout));
         // Vue makes a new component when the customer picks another payment method and comes back.
-        Assert.True(Is(isDisabled, Show()));
+        Assert.True(IsOff(Show()));
+        Assert.Equal("Payment sent", Read(Show()).Button);
     }
 
-    [Fact]
-    public void TheButtonWorksAgainAfterARefusedPayment()
+    [Theory]
+    [InlineData("offline = 'submit'")]
+    [InlineData("submitAnswer = '<html>'")]
+    [InlineData("submitAnswer = 'null'")]
+    [InlineData("submitAnswer = '{}'")]
+    [InlineData("submitAnswer = JSON.stringify({ error: 'The store does not know.', uncertain: true })", "The store does not know.")]
+    public void TheButtonStaysOffAfterAnUncertainOutcomeUntilThePageIsReloaded(string answer,
+        string expected = "Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet. If this page has not changed after 10 minutes, reload it and try again.")
     {
-        page.Execute("submitError = 'Stellar refused the payment (tx_failed).'");
+        page.Execute(answer);
+        var checkout = Show();
+        var openedMeanwhile = Show(code: "USDC");
+
+        Pay(checkout);
+
+        Assert.Equal("build,submit", page.Evaluate("requests.join()").AsString());
+        // Also in a component that Vue made before the answer came, and in the ones it makes after it.
+        Assert.All([checkout, openedMeanwhile, Show(code: "USDC"), Show()], c =>
+        {
+            Assert.True(IsOff(c));
+            Assert.Equal(("Pay with Varial", expected), Read(c));
+        });
+    }
+
+    [Theory]
+    [InlineData("Stellar refused the payment (tx_failed).")]
+    [InlineData("Too many attempts, so nothing was sent. Wait a minute and try again.")]
+    public void TheButtonWorksAgainAfterARefusedPayment(string error)
+    {
+        page.Execute($"submitAnswer = JSON.stringify({{ error: '{error}' }})");
         var checkout = Show();
 
         Pay(checkout);
 
-        Assert.Equal("Stellar refused the payment (tx_failed).", checkout.Get("walletMessage").AsString());
-        Assert.False(Is(isDisabled, checkout));
+        Assert.Equal(("Pay with Varial", error), Read(checkout));
+        Assert.False(IsOff(checkout));
+        Assert.False(IsOff(Show()));
+    }
+
+    [Fact]
+    public void TheButtonWorksAgainWhenTheCustomerRefusesInTheWallet()
+    {
+        page.Execute("window.freighterApi.signTransaction = async () => ({ signedTxXdr: '' })");
+        var checkout = Show();
+
+        Pay(checkout);
+
+        Assert.Equal("build", page.Evaluate("requests.join()").AsString());
+        Assert.Equal(("Pay with Varial", "The payment was not approved in the wallet."), Read(checkout));
+        Assert.False(IsOff(checkout));
     }
 }

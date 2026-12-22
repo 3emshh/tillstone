@@ -18,6 +18,7 @@ using StellarDotnetSdk.Requests;
 using StellarDotnetSdk.Responses;
 using StellarDotnetSdk.Transactions;
 using Tillstone.Payments;
+using Tillstone.Services;
 using TimeBounds = StellarDotnetSdk.Transactions.TimeBounds;
 
 namespace Tillstone.Controllers;
@@ -154,21 +155,22 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         if (!IsPaymentFor(transaction, prompt.Destination, ToSdkAsset(asset), memo))
             return Refuse(localizer["This transaction is not the payment for this invoice."]);
 
-        SubmitTransactionResponse result;
+        SubmitTransactionResponse result = null;
         try
         {
             result = await server.SubmitTransaction(transaction);
         }
         catch (Exception)
         {
-            return Refuse(localizer["Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet."]);
+            // Stellar may have the payment, so this counts as an answer that says nothing.
         }
-        if (result is { IsSuccess: true })
-            return Ok(new { hash = result.Hash });
-        var codes = RefusalCodes(result);
-        return Refuse(string.IsNullOrEmpty(codes)
-            ? localizer["Stellar refused the payment (unknown error)."]
-            : localizer["Stellar refused the payment ({0}).", codes]);
+        return StellarRefundRules.StatusAfterSubmit(result) switch
+        {
+            StellarRefundStatus.Completed => Ok(new { hash = result.Hash }),
+            StellarRefundStatus.Failed => Refuse(localizer["Stellar refused the payment ({0}).", RefusalCodes(result)]),
+            // Uncertain tells the checkout to keep its button off.
+            _ => StatusCode(400, new { error = localizer["Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet. If this page has not changed after 10 minutes, reload it and try again."].Value, uncertain = true })
+        };
     }
 
     private ObjectResult Refuse(LocalizedString error, int status = 400) => StatusCode(status, new { error = error.Value });

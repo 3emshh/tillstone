@@ -12,7 +12,7 @@
         ["notBuilt"] = StringLocalizer["Could not reach the store to prepare the payment. Nothing was sent. Try again."],
         ["wrongNetwork"] = StringLocalizer["Your wallet is on {0}. Switch it to the network of this store and try again."],
         ["notApproved"] = StringLocalizer["The payment was not approved in the wallet."],
-        ["unknownResult"] = StringLocalizer["Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet."],
+        ["unknownResult"] = StringLocalizer["Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet. If this page has not changed after 10 minutes, reload it and try again."],
         ["done"] = StringLocalizer["Payment sent. This page updates as soon as Stellar confirms it."]
     };
 }
@@ -56,9 +56,9 @@
             @StringLocalizer["Always include the memo. Without it, the payment cannot be matched to this invoice."]
         </div>
         <div v-if="walletAvailable && !model.isUnsetTopUp" class="mt-3">
-            <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy || walletPaid" v-on:click="payWithWallet" v-text="walletBusy ? text.waiting : walletPaid ? text.sent : text.pay"></button>
+            <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy || outcome.sent || !!outcome.unknown" v-on:click="payWithWallet" v-text="walletBusy ? text.waiting : outcome.sent ? text.sent : text.pay"></button>
             <p v-if="model.paymentMethodCurrency !== 'XLM'" class="small text-center text-muted mt-2 mb-0" id="TillstonePayWithXlmHint" v-text="fill(text.payWithXlm, model.paymentMethodCurrency, model.due)"></p>
-            <p v-if="walletMessage" class="small text-center mt-2 mb-0" :class="walletError ? 'text-danger' : 'text-muted'" v-text="walletMessage" id="TillstoneWalletMessage"></p>
+            <p v-if="outcome.unknown || walletMessage" class="small text-center mt-2 mb-0" :class="outcome.unknown || walletError ? 'text-danger' : 'text-muted'" v-text="outcome.unknown || walletMessage" id="TillstoneWalletMessage"></p>
         </div>
         <a v-if="model.invoiceBitcoinUrl" class="btn rounded-pill w-100" :class="walletAvailable && !model.isUnsetTopUp ? 'btn-secondary mt-2' : 'btn-primary mt-3'" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">@StringLocalizer["Open in your wallet"]</a>
     </div>
@@ -70,7 +70,8 @@
         // BTCPay's checkout page defines window.exports, so the SDK registers itself there instead of on window.
         window.freighterApi = window.freighterApi || (window.exports && window.exports.freighterApi);
         // Outside the component, because Vue makes a new one when the customer switches to another payment method and back.
-        let paymentSent = false;
+        // Sent is true after a payment. Unknown has the message for the customer when it is not certain that a payment was sent.
+        const outcome = { sent: false, unknown: "" };
         const walletApiBase = "@Url.Content("~/tillstone/stellar/i/")";
         const text = @Safe.Json(text);
         const fill = (sentence, ...values) => sentence.replace(/\{(\d+)\}/g, (_, i) => values[i]);
@@ -85,11 +86,12 @@
                 });
                 data = await response.json();
             } catch (e) {
-                throw new Error(failure);
+                throw Object.assign(new Error(failure), { uncertain: true });
             }
-            if (!response.ok)
-                throw new Error(data.error || failure);
-            return data;
+            if (response.ok)
+                return data;
+            const error = data && data.error;
+            throw Object.assign(new Error(error || failure), { uncertain: !error || data.uncertain });
         }
 
         Vue.component("TillstoneStellarCheckoutBody", {
@@ -99,7 +101,7 @@
                 qrcode: VueQrcode
             },
             data() {
-                return { text, walletAvailable: false, walletBusy: false, walletMessage: "", walletError: false, walletPaid: paymentSent };
+                return { text, outcome, walletAvailable: false, walletBusy: false, walletMessage: "", walletError: false };
             },
             async mounted() {
                 // Show the button only when the Varial (formerly Freighter) extension answers.
@@ -122,6 +124,7 @@
                     this.walletBusy = true;
                     this.walletError = false;
                     this.walletMessage = "";
+                    let sending = false;
                     try {
                         const access = await api.requestAccess();
                         if (access.error || !access.address)
@@ -134,13 +137,16 @@
                         const signed = await api.signTransaction(build.xdr, { networkPassphrase: build.networkPassphrase, address: access.address });
                         if (signed.error || !signed.signedTxXdr)
                             throw new Error((signed.error && signed.error.message) || text.notApproved);
+                        sending = true;
                         await postJson(url + "/submit", { paymentMethodId, xdr: signed.signedTxXdr }, text.unknownResult);
                         // Until the listener has seen this payment, the server would build the same payment again.
-                        this.walletPaid = paymentSent = true;
+                        this.outcome.sent = true;
                         this.walletMessage = text.done;
                     } catch (e) {
                         this.walletError = true;
                         this.walletMessage = e.message;
+                        if (sending && e.uncertain)
+                            this.outcome.unknown = e.message;
                     } finally {
                         this.walletBusy = false;
                     }

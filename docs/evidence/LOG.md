@@ -156,3 +156,11 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - The owner of Beta, with BTCPay's Employee role in Alfa, linked a payment without a memo: transaction c654362ebf14a3736116e1fd4f57be7d5eeafa6d2d9fac5456932cbaf1ff90cc.
 - A server admin with the Employee role in Alfa and no role in Beta linked the other one: transaction 6eec391986a95fbe18bf42c17b50ae3570c1479917e247d45553cdf46c55a085. Without a role in Alfa, the same admin could open the list, but got status 403 on the page to choose an invoice.
 - After each check of Beta, the page and the menu still showed Alfa.
+
+### 2026-12-22: the wallet button when the outcome of a payment is uncertain
+
+- Tested in Chrome on a new demo, in English, with a test script in place of the Varial extension. The script changed or dropped the answer of the store on its way to the page.
+- After an uncertain answer, and after no answer, the button stayed off with the text "Pay with Varial". The message stayed under it, also after switching from XLM to USDC and back. Reloading the page switched the button on again.
+- After a refusal by Stellar, and after a refusal in the wallet, the button worked again at once.
+- A payment of 1.7483057 XLM was really sent, but the page did not get the answer. The button stayed off until the listener found the payment, and then the page showed it as paid: invoice CeSm6k7KKo2D4wHdDjyqYo, transaction 84e95d7e08a2cb2d22df097e910ecb37ff8cf8ee1f75029995b825ef718fe6de.
+- Not tested in a browser: switching to a payment method that is not from Tillstone and back, and a real time-out or tx_bad_seq from Horizon. Tests with a fake page and a fake Horizon cover these.
