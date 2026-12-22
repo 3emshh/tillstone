@@ -1,6 +1,6 @@
 # Tillstone evidence log
 
-Weekly record of what was built and measured. Every entry points to a commit or a script that can be rerun.
+Weekly record of what was built and measured. Most entries name the transaction, the commit or the script behind them.
 
 ## Week 1 (2026-12-14 to 2026-12-20)
 
@@ -175,3 +175,9 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - A wallet that said it was on mainnet got nothing to sign, in the checkout and on the refund page.
 - `dotnet build Tillstone.slnx` was run 6 times in a row on a clean clone with the fix, and all 6 worked. Without the fix, both tries on the same clone failed. With `-c Release` it still failed in the one try. The plugin package is made from the plugin project alone, and its 38 files are the same before and after the fix.
 - Not tested: the real Varial extension, a payment from an address that starts with M sent by an exchange, a path payment from such an address on testnet, and EURC.
+
+### 2026-12-22: the demo in a codespace
+
+- A codespace was opened in the browser. The demo started after the folder was trusted and `bash demo/codespace.sh` was run by hand.
+- An XLM invoice of 8.6008384 XLM was paid there, transaction 5066900b4c219e7a1de7030dd46ab38f29d57fc6f3d115ccfbc71fcefc31bc31.
+- Not checked: whether the script also starts by itself.
