@@ -162,7 +162,7 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
     // BTCPay shows the status of an invoice in English in every language, so it is the same word here.
     private LocalizedString Describe(StellarAsset asset, decimal amount, InvoiceState state, bool changed)
     {
-        var paid = $"{UIStellarWalletController.Format(amount)} {asset.Code}";
+        var paid = $"{StellarTransactions.Format(amount)} {asset.Code}";
         if (!changed)
             return localizer["{0} is now linked to this invoice. The status of the invoice is still {1}. If you expected another status, reload this page in a minute.", paid, state];
         return state switch

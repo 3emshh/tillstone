@@ -18,7 +18,7 @@
     ]);
     var incoming = Model.Payment?.Received.Payment;
     var code = Model.Payment?.Received.Asset.Code;
-    string Format(decimal value) => UIStellarWalletController.Format(value);
+    string Format(decimal value) => StellarTransactions.Format(value);
 }
 
 <div class="sticky-header">

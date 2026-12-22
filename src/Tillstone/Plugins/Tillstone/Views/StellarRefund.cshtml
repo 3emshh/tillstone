@@ -2,6 +2,7 @@
 @using BTCPayServer.Components.Breadcrumb
 @using Tillstone.Controllers
 @using Tillstone.Payments
+@using Tillstone.Services
 @model StellarRefundViewModel
 @inject StellarNetwork Network
 @{
@@ -210,7 +211,7 @@
                 <tr>
                     <td class="text-nowrap">@refund.CreatedAt.ToBrowserDate()</td>
                     <td>
-                        <span class="text-nowrap">@UIStellarWalletController.Format(refund.Amount) @refund.Currency</span>
+                        <span class="text-nowrap">@StellarTransactions.Format(refund.Amount) @refund.Currency</span>
                         @if (!string.IsNullOrEmpty(refund.MinimumReceived))
                         {
                             <div class="text-muted small">@StringLocalizer["customer gets at least {0}", refund.MinimumReceived]</div>

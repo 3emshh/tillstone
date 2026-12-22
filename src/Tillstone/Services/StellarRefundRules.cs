@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Linq;
 using Microsoft.Extensions.Localization;
 using StellarDotnetSdk.Responses;
-using Tillstone.Controllers;
 using Tillstone.Payments;
 
 namespace Tillstone.Services;
@@ -27,7 +26,7 @@ internal static class StellarRefundRules
         if (decimal.Round(amount, 7) != amount)
             return localizer["Stellar amounts have at most 7 decimals."];
         if (amount > refundable)
-            return localizer["At most {0} of this payment can still be refunded.", $"{UIStellarWalletController.Format(refundable)} {currency}"];
+            return localizer["At most {0} of this payment can still be refunded.", $"{StellarTransactions.Format(refundable)} {currency}"];
         return null;
     }
 

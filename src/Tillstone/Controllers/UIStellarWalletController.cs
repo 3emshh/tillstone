@@ -35,10 +35,6 @@ namespace Tillstone.Controllers;
 public class UIStellarWalletController(InvoiceRepository invoiceRepository, StellarNetwork network, StellarDotnetSdk.Server server,
     HorizonClient horizon, NicolasDorier.RateLimits.IRateLimitService rateLimits, IStringLocalizer localizer) : Controller
 {
-    // The most the customer can pay as network fee, in stroops (0.02 XLM). Stellar charges only what is
-    // needed at that moment; the SDK default of 100 can be refused when the network is busy.
-    internal const uint MaxFee = 200_000;
-
     // Limit build and submit, per visitor and for the whole server. See Plugin.Execute for the rates.
     internal const string RateLimitZone = "tillstone-wallet";
     internal const string ServerRateLimitZone = "tillstone-wallet-server";
@@ -85,9 +81,9 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         if (account is null)
             return Refuse(localizer["This wallet account does not exist on Stellar {0}.", network.Name]);
 
-        var amount = Format(due);
+        var amount = StellarTransactions.Format(due);
         var destination = KeyPair.FromAccountId(prompt.Destination);
-        var destAsset = ToSdkAsset(asset);
+        var destAsset = StellarTransactions.ToSdkAsset(asset);
         Operation operation;
         LocalizedString approve;
         if (asset.Issuer.Length == 0 || account.Spendable(asset) >= due)
@@ -117,13 +113,13 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
             if (best is null)
                 return Refuse(localizer["To pay this invoice you need {0}. Your wallet has less, and Stellar cannot convert XLM to {1} right now.", $"{amount} {asset.Code}", asset.Code]);
             // Allow 2% price movement between now and the moment the customer signs.
-            var sendMax = Format(RoundUp(decimal.Parse(best.SourceAmount, CultureInfo.InvariantCulture) * 1.02m));
+            var sendMax = StellarTransactions.Format(RoundUp(decimal.Parse(best.SourceAmount, CultureInfo.InvariantCulture) * 1.02m));
             operation = new PathPaymentStrictReceiveOperation(new AssetTypeNative(), sendMax, destination, destAsset, amount, best.Path.ToArray());
             approve = localizer["Approve the payment in your wallet: at most {0}.", $"{sendMax} XLM"];
         }
 
         var transaction = new TransactionBuilder(new Account(from, account.Sequence))
-            .SetFee(MaxFee)
+            .SetFee(StellarTransactions.MaxFee)
             .AddOperation(operation)
             .AddMemo(Memo.Text(memo))
             .AddTimeBounds(new TimeBounds(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300))
@@ -149,7 +145,7 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         {
             return Refuse(localizer["The signed transaction could not be read."]);
         }
-        if (!IsPaymentFor(transaction, prompt.Destination, ToSdkAsset(asset), memo))
+        if (!IsPaymentFor(transaction, prompt.Destination, StellarTransactions.ToSdkAsset(asset), memo))
             return Refuse(localizer["This transaction is not the payment for this invoice."]);
 
         SubmitTransactionResponse result = null;
@@ -164,24 +160,13 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         return StellarRefundRules.StatusAfterSubmit(result) switch
         {
             StellarRefundStatus.Completed => Ok(new { hash = result.Hash }),
-            StellarRefundStatus.Failed => Refuse(localizer["Stellar refused the payment ({0}).", RefusalCodes(result)]),
+            StellarRefundStatus.Failed => Refuse(localizer["Stellar refused the payment ({0}).", StellarTransactions.RefusalCodes(result)]),
             // Uncertain tells the checkout to keep its button off.
             _ => StatusCode(400, new { error = localizer["Stellar did not confirm the payment in time. It may still arrive, so do not pay again yet. If this page has not changed after 10 minutes, reload it and try again."].Value, uncertain = true })
         };
     }
 
     private ObjectResult Refuse(LocalizedString error, int status = 400) => StatusCode(status, new { error = error.Value });
-
-    // For example "tx_failed, op_underfunded". Null or empty when Stellar did not say why.
-    internal static string RefusalCodes(SubmitTransactionResponse result)
-    {
-        var codes = result?.SubmitTransactionResponseExtras?.ExtrasResultCodes;
-        return codes is null
-            ? null
-            : string.Join(", ", new[] { codes.TransactionResultCode }
-                .Concat(codes.OperationsResultCodes ?? new())
-                .Where(c => !string.IsNullOrEmpty(c)));
-    }
 
     // True when the transaction is a payment for this invoice: one payment or path payment of the invoice
     // asset to the store address, with the invoice memo. The amount is not checked here: BTCPay books a
@@ -246,12 +231,5 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         return (asset, prompt, memo, null);
     }
 
-    internal static Asset ToSdkAsset(StellarAsset asset) =>
-        asset.Issuer.Length == 0
-            ? new AssetTypeNative()
-            : new AssetTypeCreditAlphaNum4(asset.Code, asset.Issuer);
-
     private static decimal RoundUp(decimal value) => decimal.Ceiling(value * 10_000_000m) / 10_000_000m;
-
-    internal static string Format(decimal value) => value.ToString("0.#######", CultureInfo.InvariantCulture);
 }

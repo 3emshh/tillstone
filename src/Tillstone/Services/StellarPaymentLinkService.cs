@@ -15,7 +15,6 @@ using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using StellarDotnetSdk.Exceptions;
 using StellarDotnetSdk.Requests;
-using Tillstone.Controllers;
 using Tillstone.Payments;
 using StoreData = BTCPayServer.Data.StoreData;
 

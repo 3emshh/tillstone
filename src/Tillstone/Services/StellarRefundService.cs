@@ -17,7 +17,6 @@ using StellarDotnetSdk.Operations;
 using StellarDotnetSdk.Requests;
 using StellarDotnetSdk.Responses;
 using StellarDotnetSdk.Transactions;
-using Tillstone.Controllers;
 using Tillstone.Payments;
 using TimeBounds = StellarDotnetSdk.Transactions.TimeBounds;
 
@@ -142,10 +141,10 @@ public class StellarRefundService(
             throw new StellarRefundException(localizer["This address only accepts payments with a memo. It probably belongs to an exchange. Ask the customer which memo to use."]);
         CheckBalance(wallet, asset, amount);
 
-        var amountText = UIStellarWalletController.Format(amount);
+        var amountText = StellarTransactions.Format(amount);
         var sends = $"{amountText} {asset.Code}";
         var destination = KeyPair.FromAccountId(address);
-        var sdkAsset = UIStellarWalletController.ToSdkAsset(asset);
+        var sdkAsset = StellarTransactions.ToSdkAsset(asset);
         Operation operation;
         string receives;
         string converted = "";
@@ -162,17 +161,17 @@ public class StellarRefundService(
             var minimum = StellarRefundRules.MinimumReceived(best);
             if (minimum <= 0)
                 throw new StellarRefundException(localizer["{0} is too little to convert to XLM. Ask the customer for an address that accepts {1}.", sends, asset.Code]);
-            var minimumText = UIStellarWalletController.Format(minimum);
+            var minimumText = StellarTransactions.Format(minimum);
             operation = new PathPaymentStrictSendOperation(sdkAsset, amountText, destination, new AssetTypeNative(), minimumText, quote.Path.ToArray());
             converted = $"{StellarRefund.AtLeast}{minimumText} XLM";
-            receives = localizer["at least {0} (about {1} at the current rate)", $"{minimumText} XLM", $"{UIStellarWalletController.Format(best)} XLM"];
+            receives = localizer["at least {0} (about {1} at the current rate)", $"{minimumText} XLM", $"{StellarTransactions.Format(best)} XLM"];
             notice = localizer["This address cannot receive {0}: it has no {1} trustline, or not enough room on it. If you continue, {0} leaves your wallet and Stellar converts it, so the customer gets XLM.", sends, asset.Code];
         }
 
         var createdAt = DateTimeOffset.UtcNow;
         var validUntil = DateTimeOffset.FromUnixTimeSeconds((createdAt + TimeToSign).ToUnixTimeSeconds());
         var builder = new TransactionBuilder(new Account(request.From, wallet.Sequence))
-            .SetFee(UIStellarWalletController.MaxFee)
+            .SetFee(StellarTransactions.MaxFee)
             .AddOperation(operation)
             .AddTimeBounds(new TimeBounds(0, validUntil.ToUnixTimeSeconds()));
         if (memo != null)
@@ -191,7 +190,7 @@ public class StellarRefundService(
         };
         cache.Set(new CacheKey(refund.TransactionHash), new BuiltRefund(target, refund), validUntil);
         return new StellarRefundProposal(transaction.ToUnsignedEnvelopeXdrBase64(), network.Passphrase, request.From, address,
-            memo switch { null => "", MemoId id => $"{id.IdValue} (ID)", _ => request.Memo.Trim() }, sends, receives, localizer["at most {0}", $"{UIStellarWalletController.Format(MaxFeeInXlm)} XLM"], notice);
+            memo switch { null => "", MemoId id => $"{id.IdValue} (ID)", _ => request.Memo.Trim() }, sends, receives, localizer["at most {0}", $"{StellarTransactions.Format(MaxFeeInXlm)} XLM"], notice);
     }
 
     // Sends a transaction that Build made for this payment and that the merchant's wallet signed.
@@ -228,16 +227,16 @@ public class StellarRefundService(
         var status = StellarRefundRules.StatusAfterSubmit(response);
         if (status != StellarRefundStatus.Pending)
             await SaveStatus(target, hash, status);
-        var refunded = $"{UIStellarWalletController.Format(built.Refund.Amount)} {built.Refund.Currency}";
+        var refunded = $"{StellarTransactions.Format(built.Refund.Amount)} {built.Refund.Currency}";
         return (status, status switch
         {
             StellarRefundStatus.Completed => localizer["Refund of {0} sent.", refunded],
-            StellarRefundStatus.Failed => localizer["Stellar refused the refund ({0}). The customer did not receive anything.", UIStellarWalletController.RefusalCodes(response)],
+            StellarRefundStatus.Failed => localizer["Stellar refused the refund ({0}). The customer did not receive anything.", StellarTransactions.RefusalCodes(response)],
             _ => localizer["Stellar did not confirm the refund of {0} yet. It may still arrive, so do not send it again from your wallet. Open this page again in a few minutes to see the result.", refunded]
         });
     }
 
-    private static decimal MaxFeeInXlm => UIStellarWalletController.MaxFee / 10_000_000m;
+    private static decimal MaxFeeInXlm => StellarTransactions.MaxFee / 10_000_000m;
 
     private StellarRefundException NotFound() => new(localizer["This payment cannot be refunded here."]);
 
@@ -254,7 +253,7 @@ public class StellarRefundService(
             if (payment.Details.Refunds.Any(r => r.TransactionHash == refund.TransactionHash))
                 throw new StellarRefundException(localizer["This refund was already sent. Reload the page to see its status."]);
             if (refund.Amount > payment.Refundable)
-                throw new StellarRefundException(localizer["At most {0} of this payment can still be refunded. Nothing was sent.", $"{UIStellarWalletController.Format(payment.Refundable)} {refund.Currency}"]);
+                throw new StellarRefundException(localizer["At most {0} of this payment can still be refunded. Nothing was sent.", $"{StellarTransactions.Format(payment.Refundable)} {refund.Currency}"]);
             payment.Details.Refunds.Add(refund);
             await Save(payment);
         }
@@ -357,15 +356,15 @@ public class StellarRefundService(
         {
             if (xlm < amount + MaxFeeInXlm)
                 throw new StellarRefundException(localizer["Your wallet can spend {0}. This refund needs {1} plus at most {2} for the network fee.",
-                    $"{UIStellarWalletController.Format(xlm)} XLM", $"{UIStellarWalletController.Format(amount)} XLM", $"{UIStellarWalletController.Format(MaxFeeInXlm)} XLM"]);
+                    $"{StellarTransactions.Format(xlm)} XLM", $"{StellarTransactions.Format(amount)} XLM", $"{StellarTransactions.Format(MaxFeeInXlm)} XLM"]);
             return;
         }
         var spendable = wallet.Spendable(asset);
         if (spendable < amount)
             throw new StellarRefundException(localizer["Your wallet can spend {0}. This refund needs {1}.",
-                $"{UIStellarWalletController.Format(spendable)} {asset.Code}", $"{UIStellarWalletController.Format(amount)} {asset.Code}"]);
+                $"{StellarTransactions.Format(spendable)} {asset.Code}", $"{StellarTransactions.Format(amount)} {asset.Code}"]);
         if (xlm < MaxFeeInXlm)
-            throw new StellarRefundException(localizer["Your wallet needs at least {0} to spend for the network fee.", $"{UIStellarWalletController.Format(MaxFeeInXlm)} XLM"]);
+            throw new StellarRefundException(localizer["Your wallet needs at least {0} to spend for the network fee.", $"{StellarTransactions.Format(MaxFeeInXlm)} XLM"]);
     }
 
     private Memo ReadMemo(string type, string value)

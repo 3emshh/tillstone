@@ -767,7 +767,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         AssertLinked(invoice, amount == "4" ? StatusMessageModel.StatusSeverity.Warning : StatusMessageModel.StatusSeverity.Success, message, await Post(Id, invoice.Id));
 
         Assert.Equal(state, await StateOf(invoice));
-        Assert.Equal(amount, UIStellarWalletController.Format(Assert.Single(await PaymentsOf(invoice)).Value));
+        Assert.Equal(amount, StellarTransactions.Format(Assert.Single(await PaymentsOf(invoice)).Value));
     }
 
     // The confirmation page showed another amount than Horizon reports when the merchant confirms.
@@ -1003,7 +1003,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
 
     private static string Memo(InvoiceEntity invoice) => StellarPaymentMethodHandler.MemoForInvoice(invoice.Id);
 
-    private static string Text(StellarUnlinkedPayment payment) => UIStellarWalletController.Format(payment.Received.Payment.Amount);
+    private static string Text(StellarUnlinkedPayment payment) => StellarTransactions.Format(payment.Received.Payment.Amount);
 
     private static string Time(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
 

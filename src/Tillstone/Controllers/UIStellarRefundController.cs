@@ -46,8 +46,8 @@ public class UIStellarRefundController(StellarRefundService refunds, Transaction
             InvoiceId = invoiceId,
             PaymentId = paymentId,
             Currency = currency,
-            Paid = UIStellarWalletController.Format(payment.Payment.Value),
-            Refundable = UIStellarWalletController.Format(payment.Refundable),
+            Paid = StellarTransactions.Format(payment.Payment.Value),
+            Refundable = StellarTransactions.Format(payment.Refundable),
             CanRefund = payment.Refundable > 0,
             // A contract cannot be paid back this way, so the merchant has to ask the customer for an address.
             // The same for a shared account, because only its owner knows which of the users paid.
