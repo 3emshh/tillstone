@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -55,7 +56,7 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
                     error = e.Message;
                 }
             }
-            vm.Addresses.Add(new StellarPaymentsViewModel.AddressList(storeAddress, string.Join(" and ", assets.Select(a => a.Code)), page, error));
+            vm.Addresses.Add(new StellarPaymentsViewModel.AddressList(storeAddress, JoinCodes(assets), page, error));
         }
         return View("StellarUnlinkedPayments", vm);
     }
@@ -123,6 +124,13 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
         {
             return Refused(vm, e.Message);
         }
+    }
+
+    // "XLM", "XLM and USDC" or "XLM, USDC and EURC".
+    private static string JoinCodes(List<StellarAsset> assets)
+    {
+        var codes = assets.Select(a => a.Code).ToList();
+        return codes.Count == 1 ? codes[0] : $"{string.Join(", ", codes.SkipLast(1))} and {codes[^1]}";
     }
 
     internal static string Describe(StellarAsset asset, decimal amount, InvoiceState state, bool changed)

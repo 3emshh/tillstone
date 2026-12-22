@@ -211,6 +211,45 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task NamesEveryAssetOfAnAddress()
+    {
+        SetAddresses(address, address, address);
+        Assert.Equal("XLM, USDC and EURC", Assert.Single(await GetLists()).Assets);
+
+        var other = horizon.CreateAccount();
+        SetAddresses(address, other, address);
+        Assert.Equal([(address, "XLM and EURC"), (other, "USDC")], (await GetLists()).Select(l => (l.Address, l.Assets)));
+    }
+
+    [Fact]
+    public async Task ShowsNoEurcWhenTheStoreNeverSetItUp()
+    {
+        horizon.Add(address, Payment(1, "1", null), Payment(2, "2", null, Usdc), Payment(3, "3", null, Eurc));
+
+        var list = Assert.Single(await GetLists());
+
+        Assert.Equal("XLM and USDC", list.Assets);
+        Assert.Equal(["2", "1"], list.Page.Payments.Select(Text));
+        Assert.Empty(list.Page.Unreadable);
+        Assert.IsType<NotFoundResult>(await CreateController().ChooseInvoice(store.Id, "EURC-STELLAR", HorizonRecords.Id(3), Cancellation));
+    }
+
+    [Fact]
+    public async Task OnlyShowsAndLinksCirclesEurc()
+    {
+        var invoice = await CreateInvoice(currency: "EUR");
+        horizon.Add(address,
+            Payment(Ledger, "10", null, Eurc with { Issuer = HorizonRecords.Customer }),
+            Payment(Ledger + 1, "11", null, StellarNetwork.Mainnet.Eurc),
+            Payment(Ledger + 2, "12", null, Eurc));
+        SetAddresses(address, address, address);
+
+        Assert.Equal(["12"], (await GetPage()).Payments.Select(Text));
+        await AssertRefused(Id, invoice.Id, NotAPayment("EURC"), Eurc);
+        await AssertRefused(HorizonRecords.Id(Ledger + 1), invoice.Id, NotAPayment("EURC"), Eurc);
+    }
+
+    [Fact]
     public async Task OnlyReadsTheAddressesOfThisStore()
     {
         var foreign = horizon.CreateAccount();
@@ -739,20 +778,12 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         var refundHorizon = new FakeRefundHorizon();
         refundHorizon.AddAccount(merchant.AccountId, "100", "100");
         refundHorizon.AddAccount(customer.AccountId, "100", "0");
-        var refunds = new StellarRefundService(new StellarRefundStore(invoices), handlers, Network,
-            new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(refundHorizon)), new MemoryCache(new MemoryCacheOptions()), NullLogger<StellarRefundService>.Instance);
+        var refunds = CreateRefunds(refundHorizon);
 
         foreach (var (invoice, amount) in new[] { (inXlm, 4m), (inUsdc, 10m) })
         {
-            var target = new StellarRefundTarget(store.Id, invoice.Id, Id);
-            var proposal = await refunds.Build(target, new StellarRefundRequest
-            {
-                From = merchant.AccountId, Address = customer.AccountId, Amount = amount.ToString(CultureInfo.InvariantCulture)
-            });
-            var transaction = Transaction.FromEnvelopeXdr(proposal.Xdr);
-            transaction.Sign(merchant, StellarDotnetSdk.Network.Test());
-            Assert.Equal(StellarRefundStatus.Completed, (await refunds.Submit(target, transaction.ToEnvelopeXdrBase64())).Status);
-            Assert.Equal(10m - amount, (await refunds.Find(target)).Refundable);
+            Assert.Equal($"{amount} {(invoice == inXlm ? "XLM" : "USDC")}", await Refund(refunds, invoice, merchant, customer, amount));
+            Assert.Equal(10m - amount, (await refunds.Find(new StellarRefundTarget(store.Id, invoice.Id, Id))).Refundable);
         }
 
         Assert.Equal(["XLM", "USDC"], new[] { Assert.Single(await PaymentsOf(inXlm)), Assert.Single(await PaymentsOf(inUsdc)) }.Select(p => Assert.Single(Details(p).Refunds).Currency));
@@ -763,7 +794,55 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         Assert.Equal("", Assert.IsType<StellarRefundViewModel>(Assert.IsType<ViewResult>(await controller.Refund(store.Id, inXlm.Id, Id)).Model).From);
     }
 
+    [Fact]
+    public async Task AnEurcPaymentWithoutAMemoIsLinkedToAnInvoiceInEurAndRefunded()
+    {
+        var invoice = await CreateInvoice(currency: "EUR");
+        await CreateInvoice(price: 11m, currency: "EUR");
+        horizon.Add(address, Payment(Ledger, "10.0000000", null, Eurc));
+        SetAddresses(address, address, address);
+
+        var shown = Assert.Single((await GetPage()).Payments);
+        Assert.Equal((Eurc, "10", "No memo.", true), (shown.Received.Asset, Text(shown), shown.Reason, shown.CanLink));
+        var suggestion = Assert.Single((await Choose(Id, asset: Eurc)).Suggestions);
+        Assert.Equal((invoice.Id, "EUR", 10m), (suggestion.Invoice.Id, suggestion.Invoice.Currency, suggestion.Due));
+
+        AssertLinked(invoice, StatusMessageModel.StatusSeverity.Success,
+            "10 EURC is now linked to this invoice. BTCPay Server changed the status of the invoice to Settled.", await Post(Id, invoice.Id, Eurc));
+
+        var payment = Assert.Single(await PaymentsOf(invoice));
+        Assert.Equal((Id, "EURC-STELLAR", "EURC", 10m, true), (payment.Id, payment.PaymentMethodId.ToString(), payment.Currency, payment.Value, Details(payment).LinkedByHand));
+        Assert.Empty((await GetPage()).Payments);
+
+        var (merchant, customer) = (KeyPair.Random(), KeyPair.Random());
+        var refundHorizon = new FakeRefundHorizon();
+        refundHorizon.AddAccount(merchant.AccountId, "100", null, eurc: "100");
+        refundHorizon.AddAccount(customer.AccountId, "100", null, eurc: "0");
+        Assert.Equal("4 EURC", await Refund(CreateRefunds(refundHorizon), invoice, merchant, customer, 4m));
+
+        var refund = Assert.Single(Details(Assert.Single(await PaymentsOf(invoice))).Refunds);
+        Assert.Equal((4m, "EURC", StellarRefundStatus.Completed), (refund.Amount, refund.Currency, refund.Status));
+        Assert.Equal("Settled", await StateOf(invoice));
+    }
+
     // Helpers
+
+    private StellarRefundService CreateRefunds(FakeRefundHorizon refundHorizon) => new(new StellarRefundStore(invoices), handlers, Network,
+        new StellarDotnetSdk.Server(Network.HorizonUrl, new HttpClient(refundHorizon)), new MemoryCache(new MemoryCacheOptions()), NullLogger<StellarRefundService>.Instance);
+
+    // Signs and sends a refund of the payment with this Id. Returns what the merchant sends.
+    private async Task<string> Refund(StellarRefundService refunds, InvoiceEntity invoice, KeyPair merchant, KeyPair customer, decimal amount)
+    {
+        var target = new StellarRefundTarget(store.Id, invoice.Id, Id);
+        var proposal = await refunds.Build(target, new StellarRefundRequest
+        {
+            From = merchant.AccountId, Address = customer.AccountId, Amount = amount.ToString(CultureInfo.InvariantCulture)
+        });
+        var transaction = Transaction.FromEnvelopeXdr(proposal.Xdr);
+        transaction.Sign(merchant, StellarDotnetSdk.Network.Test());
+        Assert.Equal(StellarRefundStatus.Completed, (await refunds.Submit(target, transaction.ToEnvelopeXdrBase64())).Status);
+        return proposal.Sends;
+    }
 
     private static string NotAPayment(string code) => $"This operation is not a successful {code} payment to";
 
@@ -789,20 +868,21 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         return record;
     }
 
-    private void SetAddresses(string? xlm, string? usdc)
+    private void SetAddresses(string? xlm, string? usdc, string? eurc = null)
     {
         store.SetPaymentMethodConfig(handlers[Xlm.PaymentMethodId], xlm is null ? null : new StellarPaymentMethodConfig { Address = xlm });
         store.SetPaymentMethodConfig(handlers[Usdc.PaymentMethodId], usdc is null ? null : new StellarPaymentMethodConfig { Address = usdc });
+        store.SetPaymentMethodConfig(handlers[Eurc.PaymentMethodId], eurc is null ? null : new StellarPaymentMethodConfig { Address = eurc });
     }
 
     // From 5 minutes before the payments, or an hour when it has expired.
-    private async Task<InvoiceEntity> CreateInvoice(StoreData? store = null, string? address = null, InvoiceStatus status = InvoiceStatus.New, DateTimeOffset? time = null, decimal price = 10m)
+    private async Task<InvoiceEntity> CreateInvoice(StoreData? store = null, string? address = null, InvoiceStatus status = InvoiceStatus.New, DateTimeOffset? time = null, decimal price = 10m, string currency = "USD")
     {
         // Not the store of this test itself: creating the invoice also sets the address in the store.
         var copy = store ?? new StoreData { Id = this.store.Id, StoreName = "Test store" };
         if (store is null)
             copy.SetStoreBlob(new StoreBlob());
-        var invoice = await database.CreateInvoice(invoices, handlers, address ?? this.address, time ?? paidAt.AddMinutes(status == InvoiceStatus.Expired ? -60 : -5), copy, price);
+        var invoice = await database.CreateInvoice(invoices, handlers, address ?? this.address, time ?? paidAt.AddMinutes(status == InvoiceStatus.Expired ? -60 : -5), copy, price, currency);
         if (status != InvoiceStatus.New)
             await invoices.UpdateInvoiceStatus(invoice.Id, new InvoiceState(status, InvoiceExceptionStatus.None));
         return invoice;
@@ -867,10 +947,10 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     private async Task<StellarPaymentsPage> GetPage(long? before = null) =>
         Assert.Single(await GetLists(before is null ? null : address, before)).Page;
 
-    private async Task<StellarLinkPaymentViewModel> Choose(string id, int status = 200)
+    private async Task<StellarLinkPaymentViewModel> Choose(string id, int status = 200, StellarAsset? asset = null)
     {
         var controller = CreateController();
-        var vm = ModelOf(await controller.ChooseInvoice(store.Id, "XLM-STELLAR", id, Cancellation));
+        var vm = ModelOf(await controller.ChooseInvoice(store.Id, (asset ?? Xlm).PaymentMethodId.ToString(), id, Cancellation));
         Assert.Equal((status, status == 200), (controller.Response.StatusCode, vm.Error is null));
         return vm;
     }

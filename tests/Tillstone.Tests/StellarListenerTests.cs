@@ -64,21 +64,21 @@ public sealed class ListenerDatabase : IAsyncLifetime, ILog
 
     // Follows the steps of BTCPay's invoice controller, with fixed rates. The store gets this address for every asset.
     internal async Task<InvoiceEntity> CreateInvoice(InvoiceRepository invoices, PaymentMethodHandlerDictionary handlers,
-        string address, DateTimeOffset? invoiceTime = null, StoreData? store = null, decimal price = 10m)
+        string address, DateTimeOffset? invoiceTime = null, StoreData? store = null, decimal price = 10m, string currency = "USD")
     {
         store ??= await CreateStore();
         foreach (var handler in handlers)
             store.SetPaymentMethodConfig(handler, new StellarPaymentMethodConfig { Address = address });
 
         var invoice = invoices.CreateNewInvoice(store.Id);
-        invoice.Currency = "USD";
+        invoice.Currency = currency;
         invoice.Price = price;
         invoice.InvoiceTime = invoiceTime?.TruncateMilliSeconds() ?? invoice.InvoiceTime;
         invoice.ExpirationTime = invoice.InvoiceTime.AddMinutes(15);
         invoice.MonitoringExpiration = invoice.ExpirationTime.AddDays(1);
-        invoice.AddRate(new CurrencyPair("XLM", "USD"), 1m);
-        invoice.AddRate(new CurrencyPair("USDC", "USD"), 1m);
-        invoice.AddRate(new CurrencyPair("EURC", "USD"), 1m);
+        invoice.AddRate(new CurrencyPair("XLM", currency), 1m);
+        invoice.AddRate(new CurrencyPair("USDC", currency), 1m);
+        invoice.AddRate(new CurrencyPair("EURC", currency), 1m);
         var creation = new InvoiceCreationContext(store, store.GetStoreBlob(), invoice, new InvoiceLogs(), handlers, null, invoices);
         await creation.BeforeFetchingRates();
         await creation.CreatePaymentPrompts();
