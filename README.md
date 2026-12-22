@@ -156,6 +156,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - A refund signed with the real Varial extension, and a refund on mainnet. Neither has been tested.
 - Payments made by a contract, for example from a contract wallet. The money arrives, but the invoice stays open and nothing is logged.
 - A payment that BTCPay keeps refusing to save. The listener retries it forever, and every later payment to that address waits behind it, also for other stores with the same address.
+- A limit per user. The 3 addresses per round are counted per store, so someone who makes many stores on the same server can still slow the listener down.
 - Payouts, EURC, other wallets (for example through Stellar Wallets Kit), and a page in BTCPay for payments that matched no invoice.
 - Scanning the QR code with a mobile wallet has not been tested.
 - A security review.
@@ -168,7 +169,7 @@ Build the plugin with `dotnet build src/Tillstone/Tillstone.csproj -c Debug`. To
 
 Run the tests with `dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj`.
 
-The listener tests use a real Postgres and are skipped when `TESTS_POSTGRES` is not set. To run them too, start a temporary server:
+The listener tests, and the tests that save settings or submit a payment, use a real Postgres and are skipped when `TESTS_POSTGRES` is not set. To run them too, start a temporary server:
 
 ```sh
 docker run --rm -d --name tillstone-tests -p 127.0.0.1:55432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18.1
