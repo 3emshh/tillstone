@@ -535,7 +535,7 @@ public class FakeStore : IStellarRefundStore
     }
 }
 
-// Answers the Horizon requests a refund makes, from memory.
+// Answers the requests of refunds, the settings screen and the wallet button from memory, the way Horizon does.
 public class FakeRefundHorizon : HttpMessageHandler
 {
     public enum Answer { Arrives, ArrivesButTimesOut, GetsLost, Refuses }

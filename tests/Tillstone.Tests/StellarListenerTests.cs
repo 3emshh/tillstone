@@ -52,6 +52,41 @@ public sealed class ListenerDatabase : IAsyncLifetime, ILog
         await connection.ExecuteAsync($"DROP DATABASE \"{Tester.dbname}\" WITH (FORCE)");
     }
 
+    internal async Task<StoreData> CreateStore()
+    {
+        var store = new StoreData { Id = Guid.NewGuid().ToString("N"), StoreName = "Test store" };
+        store.SetStoreBlob(new StoreBlob());
+        await using var context = Tester.CreateContext();
+        context.Stores.Add(store);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return store;
+    }
+
+    // Follows the steps of BTCPay's invoice controller, with fixed rates. The store gets this address for every asset.
+    internal async Task<InvoiceEntity> CreateInvoice(InvoiceRepository invoices, PaymentMethodHandlerDictionary handlers,
+        string address, DateTimeOffset? invoiceTime = null, StoreData? store = null)
+    {
+        store ??= await CreateStore();
+        foreach (var handler in handlers)
+            store.SetPaymentMethodConfig(handler, new StellarPaymentMethodConfig { Address = address });
+
+        var invoice = invoices.CreateNewInvoice(store.Id);
+        invoice.Currency = "USD";
+        invoice.Price = 10m;
+        invoice.InvoiceTime = invoiceTime?.TruncateMilliSeconds() ?? invoice.InvoiceTime;
+        invoice.ExpirationTime = invoice.InvoiceTime.AddMinutes(15);
+        invoice.MonitoringExpiration = invoice.ExpirationTime.AddDays(1);
+        invoice.AddRate(new CurrencyPair("XLM", "USD"), 1m);
+        invoice.AddRate(new CurrencyPair("USDC", "USD"), 1m);
+        var creation = new InvoiceCreationContext(store, store.GetStoreBlob(), invoice, new InvoiceLogs(), handlers, null, invoices);
+        await creation.BeforeFetchingRates();
+        await creation.CreatePaymentPrompts();
+        Assert.All(creation.PaymentMethodContexts.Values, c => Assert.Equal(PaymentMethodContext.ContextStatus.Created, c.Status));
+        invoice.SetPaymentPrompts(new PaymentPromptDictionary(creation.PaymentMethodContexts.Values.Select(c => c.Prompt)));
+        await invoices.CreateInvoiceAsync(creation);
+        return invoice;
+    }
+
     void ILog.LogInformation(string msg)
     {
     }
@@ -119,6 +154,29 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
         Assert.Equal("", details.PaidWith);
         Assert.Equal([payment.Id], received);
         Assert.Empty(logger.Of(LogLevel.Error));
+    }
+
+    // BTCPay switches a payment method off when another invoice tracks the same destination, so invoices
+    // that share an address are tracked by their memo.
+    [Fact]
+    public async Task InvoicesThatShareAnAddressAreToldApartByTheirMemo()
+    {
+        var address = horizon.CreateAccount();
+        var store = await CreateStore();
+        var first = await CreateInvoice(address, store: store);
+        var second = await CreateInvoice(address, store: store);
+        horizon.Add(address, HorizonRecords.Payment(Ledger, address, "10.0000000", Memo(second)));
+
+        await Poll();
+
+        foreach (var invoice in new[] { first, second })
+        {
+            Assert.Equal(invoice.Id, (await invoices.GetInvoiceFromAddress(Xlm.PaymentMethodId, Memo(invoice)))?.Id);
+            Assert.Equal(invoice.Id, (await invoices.GetInvoiceFromAddress(Usdc.PaymentMethodId, Memo(invoice)))?.Id);
+        }
+        Assert.Null(await invoices.GetInvoiceFromAddress(Xlm.PaymentMethodId, address));
+        Assert.Empty(await PaymentIds(first));
+        Assert.Equal([HorizonRecords.Id(Ledger)], await PaymentIds(second));
     }
 
     [Fact]
@@ -739,39 +797,10 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
     private async Task<StellarListenerState> SavedState() =>
         await CreateSettings().GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
 
-    private async Task<StoreData> CreateStore()
-    {
-        var store = new StoreData { Id = Guid.NewGuid().ToString("N"), StoreName = "Test store" };
-        store.SetStoreBlob(new StoreBlob());
-        await using var context = database.Tester.CreateContext();
-        context.Stores.Add(store);
-        await context.SaveChangesAsync(Cancellation);
-        return store;
-    }
+    private Task<StoreData> CreateStore() => database.CreateStore();
 
-    // Follows the steps of BTCPay's invoice controller, with fixed rates.
-    private async Task<InvoiceEntity> CreateInvoice(string address, DateTimeOffset? invoiceTime = null, StoreData? store = null)
-    {
-        store ??= await CreateStore();
-        foreach (var handler in handlers)
-            store.SetPaymentMethodConfig(handler, new StellarPaymentMethodConfig { Address = address });
-
-        var invoice = invoices.CreateNewInvoice(store.Id);
-        invoice.Currency = "USD";
-        invoice.Price = 10m;
-        invoice.InvoiceTime = invoiceTime?.TruncateMilliSeconds() ?? invoice.InvoiceTime;
-        invoice.ExpirationTime = invoice.InvoiceTime.AddMinutes(15);
-        invoice.MonitoringExpiration = invoice.ExpirationTime.AddDays(1);
-        invoice.AddRate(new CurrencyPair("XLM", "USD"), 1m);
-        invoice.AddRate(new CurrencyPair("USDC", "USD"), 1m);
-        var creation = new InvoiceCreationContext(store, store.GetStoreBlob(), invoice, new InvoiceLogs(), handlers, null, invoices);
-        await creation.BeforeFetchingRates();
-        await creation.CreatePaymentPrompts();
-        Assert.All(creation.PaymentMethodContexts.Values, c => Assert.Equal(PaymentMethodContext.ContextStatus.Created, c.Status));
-        invoice.SetPaymentPrompts(new PaymentPromptDictionary(creation.PaymentMethodContexts.Values.Select(c => c.Prompt)));
-        await invoices.CreateInvoiceAsync(creation);
-        return invoice;
-    }
+    private Task<InvoiceEntity> CreateInvoice(string address, DateTimeOffset? invoiceTime = null, StoreData? store = null) =>
+        database.CreateInvoice(invoices, handlers, address, invoiceTime, store);
 
     private static string Memo(InvoiceEntity invoice) => StellarPaymentMethodHandler.MemoForInvoice(invoice.Id);
 

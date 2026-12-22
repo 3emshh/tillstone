@@ -1,7 +1,11 @@
+using System.Reflection;
 using BTCPayServer;
+using BTCPayServer.Abstractions.Constants;
+using BTCPayServer.Client;
 using BTCPayServer.Data;
 using BTCPayServer.Services.Invoices;
 using BTCPayServer.Services.Stores;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -77,6 +81,23 @@ public class SettingsScreenTests(ListenerDatabase database) : IAsyncLifetime
 
     private static StellarSettingsViewModel ModelOf(IActionResult result) =>
         Assert.IsType<StellarSettingsViewModel>(Assert.IsType<ViewResult>(result).Model);
+
+    [Fact]
+    public void NeedsALoginThatMayModifyTheStoreAndAnAntiforgeryToken()
+    {
+        var type = typeof(UIStellarStoreController);
+        var authorize = type.GetCustomAttributes<AuthorizeAttribute>().ToList();
+        Assert.All(authorize, a => Assert.Equal(AuthenticationSchemes.Cookie, a.AuthenticationSchemes));
+        Assert.Contains(authorize, a => a.Policy == Policies.CanModifyStoreSettings);
+        Assert.StartsWith("stores/{storeId}/", type.GetCustomAttribute<RouteAttribute>()!.Template);
+        Assert.Empty(type.GetCustomAttributes<AllowAnonymousAttribute>());
+
+        var actions = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        Assert.Equal(2, actions.Length);
+        Assert.All(actions, a => Assert.Empty(a.GetCustomAttributes<AllowAnonymousAttribute>()));
+        Assert.All(actions.Where(a => a.GetCustomAttribute<HttpGetAttribute>() is null),
+            a => Assert.NotNull(a.GetCustomAttribute<ValidateAntiForgeryTokenAttribute>()));
+    }
 
     // BTCPay's API can give XLM and USDC an address of their own.
     [Fact]
