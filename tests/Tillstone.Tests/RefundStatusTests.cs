@@ -5,9 +5,12 @@ using BTCPayServer.Services;
 using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Newtonsoft.Json.Linq;
 using NicolasDorier.RateLimits;
 using StellarDotnetSdk.Accounts;
 using StellarDotnetSdk.Transactions;
@@ -26,6 +29,7 @@ public class RefundStatusTests
     private readonly FakeRefundHorizon horizon = new();
     private readonly FakeStore store = new();
     private readonly StellarRefundTarget payment = new("store", "invoice", "1");
+    private readonly ListLogger<StellarRefundService> log = new();
     private readonly StellarRefundService service;
 
     // Runs for every transaction that is looked up, and can change it.
@@ -43,20 +47,61 @@ public class RefundStatusTests
         }));
         service = new StellarRefundService(store, new PaymentMethodHandlerDictionary(network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance))),
             network, new StellarDotnetSdk.Server(network.HorizonUrl, http), new HorizonClient(http, network.HorizonUrl),
-            new MemoryCache(new MemoryCacheOptions()), NullStringLocalizer.Instance, NullLogger<StellarRefundService>.Instance);
+            new MemoryCache(new MemoryCacheOptions()), NullStringLocalizer.Instance, log);
     }
 
-    // The refund reached Stellar, but the answer to the submit was lost.
-    private async Task SendWithoutAnswer()
+    private async Task<string> BuildAndSign()
     {
-        horizon.OnSubmit = FakeRefundHorizon.Answer.ArrivesButTimesOut;
         var proposal = await service.Build(payment, new StellarRefundRequest
         {
             From = merchant.AccountId, Address = customer.AccountId, Amount = "10", MemoType = "text", Memo = ""
         });
         var transaction = Transaction.FromEnvelopeXdr(proposal.Xdr);
         transaction.Sign(merchant, StellarDotnetSdk.Network.Test());
-        Assert.Equal(StellarRefundStatus.Pending, (await service.Submit(payment, transaction.ToEnvelopeXdrBase64())).Status);
+        return transaction.ToEnvelopeXdrBase64();
+    }
+
+    // The refund reached Stellar, but the answer to the submit was lost.
+    private async Task SendWithoutAnswer()
+    {
+        horizon.OnSubmit = FakeRefundHorizon.Answer.ArrivesButTimesOut;
+        Assert.Equal(StellarRefundStatus.Pending, (await service.Submit(payment, await BuildAndSign(), "user")).Status);
+    }
+
+    [Fact]
+    public async Task KeepsWhoSentTheRefundAndFromWhichWallet()
+    {
+        var controller = CreateController();
+        controller.TempData = new TempDataDictionary(controller.HttpContext, new NoTempData());
+
+        Assert.IsType<OkObjectResult>(await controller.Submit("store", "invoice", "1", new UIStellarRefundController.SubmitRequest { Xdr = await BuildAndSign() }));
+
+        var stored = Assert.Single(store.Details("1")["refunds"]!);
+        Assert.Equal(("merchant", merchant.AccountId), ((string?)stored["userId"], (string?)stored["from"]));
+        Assert.Equal($"Tillstone: refund of 10 XLM for invoice invoice in transaction {Assert.Single(horizon.Submitted)}: Completed, sent by user merchant",
+            Assert.Single(log.Of(LogLevel.Information)));
+    }
+
+    // The refund was sent before Tillstone kept the user.
+    [Fact]
+    public async Task AnOldRefundWithoutAUserIsStillLookedUp()
+    {
+        await SendWithoutAnswer();
+        var details = (JObject)store.Details("1");
+        var refund = (JObject)details["refunds"]![0]!;
+        Assert.True(refund.Remove("userId") && refund.Remove("from"));
+        store.Add("1", network.Xlm, 10m, details.ToString());
+
+        await service.CheckPending(payment);
+
+        Assert.Equal((StellarRefundStatus.Completed, 0m), await Stored());
+        Assert.EndsWith(": Completed, sent by user unknown", Assert.Single(log.Of(LogLevel.Information)));
+    }
+
+    private sealed class NoTempData : ITempDataProvider
+    {
+        public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
+        public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
     }
 
     private async Task<(StellarRefundStatus Status, decimal Refundable)> Stored()

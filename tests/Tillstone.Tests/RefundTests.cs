@@ -95,12 +95,25 @@ public class RefundDataTests
     [Theory]
     [InlineData("""{"transactionHash":"ab","from":"GA","paidWith":"0.4516373 XLM"}""")]
     [InlineData("""{"transactionHash":"ab","from":"GA","paidWith":"0.4516373 XLM","refunds":null}""")]
+    [InlineData("""{"transactionHash":"ab","from":"GA","paidWith":"0.4516373 XLM","linkedByHand":true,"linkedByUserId":null}""")]
     public void APaymentStoredWithoutRefundsStillLoads(string json)
     {
         var details = Parse(json);
         Assert.Equal("ab", details.TransactionHash);
         Assert.Equal("0.4516373 XLM", details.PaidWith);
         Assert.Equal(1m, StellarRefundRules.Refundable(1m, details.Refunds));
+        Assert.True(string.IsNullOrEmpty(details.LinkedByUserId));
+    }
+
+    // As stored before Tillstone kept who sent a refund, and from which wallet.
+    [Fact]
+    public void ARefundStoredWithoutItsSenderStillLoads()
+    {
+        var details = Parse("""{"transactionHash":"ab","from":"GA","refunds":[{"transactionHash":"cd","amount":"1.5","currency":"USDC","address":"GB","receives":"1.5 USDC","createdAt":1766404800,"validUntil":1766405100,"status":"completed"}]}""");
+        var refund = Assert.Single(details.Refunds);
+        Assert.Equal(("cd", 1.5m, "GB", StellarRefundStatus.Completed, "", ""),
+            (refund.TransactionHash, refund.Amount, refund.Address, refund.Status, refund.From, refund.UserId));
+        Assert.Equal(0.5m, StellarRefundRules.Refundable(2m, details.Refunds));
     }
 
     [Theory]
@@ -112,15 +125,15 @@ public class RefundDataTests
         var refund = new StellarRefund
         {
             TransactionHash = "cd", Amount = 1.0000001m, Currency = "USDC", Address = "GB", Receives = "at least 1 XLM",
-            CreatedAt = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero),
+            CreatedAt = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero), From = "GC", UserId = "user",
             ValidUntil = new DateTimeOffset(2026, 12, 22, 12, 5, 0, TimeSpan.Zero), Status = status
         };
         var json = JToken.FromObject(new StellarPaymentData { Refunds = [refund] }, Handler.Serializer);
         Assert.Equal(word, json["refunds"]![0]!["status"]!.Value<string>());
 
         var read = Assert.Single(Parse(json.ToString()).Refunds);
-        Assert.Equal(("cd", 1.0000001m, "USDC", "GB", "at least 1 XLM", refund.CreatedAt, refund.ValidUntil, status),
-            (read.TransactionHash, read.Amount, read.Currency, read.Address, read.Receives, read.CreatedAt, read.ValidUntil, read.Status));
+        Assert.Equal(("cd", 1.0000001m, "USDC", "GB", "at least 1 XLM", refund.CreatedAt, refund.ValidUntil, status, "GC", "user"),
+            (read.TransactionHash, read.Amount, read.Currency, read.Address, read.Receives, read.CreatedAt, read.ValidUntil, read.Status, read.From, read.UserId));
     }
 }
 
@@ -212,7 +225,7 @@ public class RefundFlowTests
         Sign((await service.Build(target, Request(amount))).Xdr);
 
     private async Task<StellarRefundStatus> RefundNow(StellarRefundTarget target, string amount) =>
-        (await service.Submit(target, await BuildAndSign(target, amount))).Status;
+        (await service.Submit(target, await BuildAndSign(target, amount), "user")).Status;
 
     private async Task<decimal> Refundable(StellarRefundTarget target) => (await service.Find(target)).Refundable;
 
@@ -232,7 +245,7 @@ public class RefundFlowTests
         Assert.Equal(merchant.AccountId, transaction.SourceAccount.AccountId);
         Assert.Equal("123", Assert.IsType<MemoText>(transaction.Memo).MemoTextValue);
 
-        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(xlmPayment, Sign(proposal.Xdr))).Status);
+        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(xlmPayment, Sign(proposal.Xdr), "user")).Status);
 
         var refund = Assert.Single((await service.Find(xlmPayment)).Details.Refunds);
         Assert.Equal((Assert.Single(horizon.Submitted), 10m, "XLM", customer.AccountId, StellarRefundStatus.Completed),
@@ -271,7 +284,7 @@ public class RefundFlowTests
         {
             try
             {
-                return (await service.Submit(xlmPayment, xdr)).Status.ToString();
+                return (await service.Submit(xlmPayment, xdr, "user")).Status.ToString();
             }
             catch (StellarRefundException e)
             {
@@ -289,8 +302,8 @@ public class RefundFlowTests
     public async Task TheSameRefundIsSentOnce()
     {
         var signed = await BuildAndSign(xlmPayment, "4");
-        await service.Submit(xlmPayment, signed);
-        Assert.StartsWith("This refund was already sent.", await Refused(() => service.Submit(xlmPayment, signed)));
+        await service.Submit(xlmPayment, signed, "user");
+        Assert.StartsWith("This refund was already sent.", await Refused(() => service.Submit(xlmPayment, signed, "user")));
         Assert.Single(horizon.Submitted);
         Assert.Equal(6m, await Refundable(xlmPayment));
     }
@@ -310,7 +323,7 @@ public class RefundFlowTests
             (operation.SendAsset.CanonicalName(), RefundRulesTests.Dec(operation.SendAmount), operation.DestAsset.CanonicalName(),
                 RefundRulesTests.Dec(operation.DestMin), operation.Destination.AccountId));
 
-        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(usdcPayment, Sign(proposal.Xdr))).Status);
+        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(usdcPayment, Sign(proposal.Xdr), "user")).Status);
         var refund = Assert.Single((await service.Find(usdcPayment)).Details.Refunds);
         Assert.Equal((1m, "USDC", "at least 8.8663365 XLM"), (refund.Amount, refund.Currency, refund.Receives));
         Assert.Equal(4m, await Refundable(usdcPayment));
@@ -333,7 +346,7 @@ public class RefundFlowTests
         Assert.StartsWith("Dit adres kan 1.5 USDC niet ontvangen", dutch.Notice);
         Assert.Equal(("1.5 USDC", "au moins 8.8663365 XLM (environ 9.0472822 XLM au taux actuel)", "au maximum 0.02 XLM"), (french.Sends, french.Receives, french.Fee));
 
-        var (_, message) = await service.Submit(usdcPayment, Sign(french.Xdr));
+        var (_, message) = await service.Submit(usdcPayment, Sign(french.Xdr), "user");
         Assert.Equal("Remboursement de 1.5 USDC envoyé.", message);
         // The next person who opens this payment can have another language.
         var refund = Assert.Single((await service.Find(usdcPayment)).Details.Refunds);
@@ -359,7 +372,7 @@ public class RefundFlowTests
         Assert.Equal(("EURC:" + EurcIssuer, 5m, customer.AccountId),
             (operation.Asset.CanonicalName(), RefundRulesTests.Dec(operation.Amount), operation.Destination.AccountId));
 
-        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(eurcPayment, Sign(proposal.Xdr))).Status);
+        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(eurcPayment, Sign(proposal.Xdr), "user")).Status);
         var refund = Assert.Single((await service.Find(eurcPayment)).Details.Refunds);
         Assert.Equal((5m, "EURC", ""), (refund.Amount, refund.Currency, refund.Receives));
         Assert.Equal((0m, 5m), (await Refundable(eurcPayment), await Refundable(usdcPayment)));
@@ -471,9 +484,9 @@ public class RefundFlowTests
             .Build();
         changed.Sign(merchant, Testnet);
 
-        Assert.StartsWith("This is not the refund that was prepared for this payment", await Refused(() => service.Submit(xlmPayment, changed.ToEnvelopeXdrBase64())));
-        Assert.StartsWith("The signed transaction could not be read.", await Refused(() => service.Submit(xlmPayment, "not a transaction")));
-        Assert.StartsWith("The signed transaction could not be read.", await Refused(() => service.Submit(xlmPayment, proposal.Xdr))); // not signed
+        Assert.StartsWith("This is not the refund that was prepared for this payment", await Refused(() => service.Submit(xlmPayment, changed.ToEnvelopeXdrBase64(), "user")));
+        Assert.StartsWith("The signed transaction could not be read.", await Refused(() => service.Submit(xlmPayment, "not a transaction", "user")));
+        Assert.StartsWith("The signed transaction could not be read.", await Refused(() => service.Submit(xlmPayment, proposal.Xdr, "user"))); // not signed
         Assert.Empty(horizon.Submitted);
         Assert.Empty((await service.Find(xlmPayment)).Details.Refunds);
     }
@@ -482,9 +495,9 @@ public class RefundFlowTests
     public async Task RefusesARefundThatWasBuiltForAnotherPayment()
     {
         var signed = await BuildAndSign(xlmPayment, "1");
-        Assert.StartsWith("This is not the refund that was prepared for this payment", await Refused(() => service.Submit(usdcPayment, signed)));
+        Assert.StartsWith("This is not the refund that was prepared for this payment", await Refused(() => service.Submit(usdcPayment, signed, "user")));
         Assert.Empty(horizon.Submitted);
-        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(xlmPayment, signed)).Status);
+        Assert.Equal(StellarRefundStatus.Completed, (await service.Submit(xlmPayment, signed, "user")).Status);
     }
 
     [Fact]
@@ -556,13 +569,13 @@ public class RefundFlowTests
     {
         var signed = await BuildAndSign(xlmPayment, "10");
         store.RefuseWrites = true;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.Submit(xlmPayment, signed));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.Submit(xlmPayment, signed, "user"));
         Assert.Empty(horizon.Submitted);
 
         store.RefuseWrites = false;
         var statusWhenSent = "";
         horizon.BeforeSubmit = () => statusWhenSent = store.Details("1")["refunds"]![0]!["status"]!.Value<string>()!;
-        await service.Submit(xlmPayment, signed);
+        await service.Submit(xlmPayment, signed, "user");
         Assert.Equal("pending", statusWhenSent);
     }
 
@@ -574,7 +587,7 @@ public class RefundFlowTests
         Assert.Null(await service.Find(fromOtherStore));
         Assert.Null(await service.CheckPending(fromOtherStore));
         Assert.Equal("This payment cannot be refunded here.", await Refused(() => service.Build(fromOtherStore, Request("1"))));
-        Assert.Equal("This payment cannot be refunded here.", await Refused(() => service.Submit(fromOtherStore, signed)));
+        Assert.Equal("This payment cannot be refunded here.", await Refused(() => service.Submit(fromOtherStore, signed, "user")));
         Assert.Empty(horizon.Submitted);
     }
 

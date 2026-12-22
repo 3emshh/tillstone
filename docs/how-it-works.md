@@ -102,7 +102,7 @@ With more than about 100 stores that have an open invoice at the same moment, yo
 
 ## Payments without an invoice
 
-Merchants can see the payments that are on no invoice under Wallets > Payments without an invoice, with the reason, and link one to an invoice by hand. The page suggests unpaid invoices that ask for exactly that amount, and shows the payment and the invoice next to each other before anything is linked. The invoice page marks the payment as "linked by hand".
+Merchants can see the payments that are on no invoice under Wallets > Payments without an invoice, with the reason, and link one to an invoice by hand. The page suggests unpaid invoices that ask for exactly that amount, and shows the payment and the invoice next to each other before anything is linked. The invoice page marks the payment as "linked by hand". Tillstone keeps the BTCPay id of the user who linked it with the payment and writes it to the server log. It keeps no name or email address, and no screen shows the id.
 
 - The page stores nothing. It asks Horizon for the latest 200 payment records of the store address, and 200 older ones with each click on "Older", and leaves out what is in BTCPay's Payments table.
 - Viewing needs the permission to view invoices, linking the permission to modify them. BTCPay hides its Wallets menu from users who may not view wallets, such as the Employee and Guest roles, so they need the link `/stores/<store id>/tillstone/stellar/payments`.
@@ -124,6 +124,7 @@ Two stores can use the same address:
 - If the customer has no trustline for the USDC or EURC, the customer can get XLM instead, as long as Stellar can convert it.
 - BTCPay's own "Issue Refund" button does not send a Stellar refund, and the invoice stays settled after a refund.
 - A refund is saved with its payment before it is sent to Stellar. If the answer gets lost, the refund stays pending and its amount cannot be refunded again until Stellar shows what happened.
+- With each refund Tillstone keeps the BTCPay id of the user who sent it and the public address of the wallet that paid it. The log line of the refund has the id too. No screen shows them, and refunds from before this version do not have them.
 - A refund cannot go back to a contract, so the refund page asks for another address of the customer.
 - A payment can come from a shared account, for example of an exchange. The sender then has an address that starts with M. The refund page leaves the address empty and tells the merchant to ask the customer for the right address and memo. This does not work for payments that were recorded before Tillstone kept that address: there the page still fills in the address of the shared account.
 

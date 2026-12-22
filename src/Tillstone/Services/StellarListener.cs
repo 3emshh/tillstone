@@ -407,7 +407,7 @@ public class StellarListener(
         }
 
         // A payment the merchant linked to another invoice by hand stays there.
-        if (await recorder.Record(asset, invoice, incoming, linkedByHand: false) == StellarRecordResult.OnAnotherInvoice)
+        if (await recorder.Record(asset, invoice, incoming, linkedByUserId: null) == StellarRecordResult.OnAnotherInvoice)
             logger.LogInformation("Tillstone: the payment in transaction {TransactionHash} is already recorded on another invoice than its memo says",
                 incoming.TransactionHash);
     }
