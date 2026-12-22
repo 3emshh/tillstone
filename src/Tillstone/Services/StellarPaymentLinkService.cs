@@ -336,7 +336,7 @@ public class StellarPaymentLinkService(
             return new StellarUnlinkedPayment(received, localizer["Paid by a contract that made {0} {1} transfers to you in one operation. BTCPay Server keeps one payment per operation, so this one cannot be linked.", received.Transfers, code], own?.Id, false);
         // Without a memo of this store nothing shows which of the stores the customer paid.
         if (own is null && !mayModifyAll)
-            return new StellarUnlinkedPayment(received, localizer["Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. A server admin, or someone who can change the invoices of both stores, can link it."], null, false);
+            return new StellarUnlinkedPayment(received, localizer["Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. Someone who can change the invoices of both stores can link it, or a server admin who can change the invoices of this store."], null, false);
 
         var reason = own is null
             ? problem switch

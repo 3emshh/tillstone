@@ -486,7 +486,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
 
     // Several stores with the same address
 
-    private const string UsedByAnotherStore = "Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. A server admin, or someone who can change the invoices of both stores, can link it.";
+    private const string UsedByAnotherStore = "Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. Someone who can change the invoices of both stores can link it, or a server admin who can change the invoices of this store.";
     private const string MemoOfAnotherStore = "The memo matches no invoice of this store. It can belong to another store with the same address, so this payment cannot be linked here.";
 
     [Theory]

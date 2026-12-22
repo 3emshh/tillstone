@@ -217,7 +217,7 @@ internal static class EnglishTexts
         "Tillstone cannot read this payment. Check it by hand.",
         "The memo matches no invoice of this store. It can belong to another store with the same address, so this payment cannot be linked here.",
         "Paid by a contract that made {0} {1} transfers to you in one operation. BTCPay Server keeps one payment per operation, so this one cannot be linked.",
-        "Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. A server admin, or someone who can change the invoices of both stores, can link it.",
+        "Another store on this server uses the same address, so Tillstone cannot tell which store this payment is for. Someone who can change the invoices of both stores can link it, or a server admin who can change the invoices of this store.",
         "The memo matches no invoice of this store.",
         "No memo.",
         "The memo has a type that Tillstone does not use ({0}).",
