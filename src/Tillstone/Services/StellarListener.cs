@@ -349,13 +349,13 @@ public class StellarListener(
         var invoice = await invoiceRepository.GetInvoiceFromAddress(pmi, memo);
         if (invoice is null)
         {
-            LogUnmatched(asset, address, incoming, $"memo {memo} matches no invoice");
+            LogUnmatched(asset, address, incoming, $"memo {ForLog(memo)} matches no invoice");
             return;
         }
         var prompt = invoice.GetPaymentPrompt(pmi);
         if (prompt is null || prompt.Destination != address)
         {
-            LogUnmatched(asset, address, incoming, $"memo {memo} belongs to invoice {invoice.Id}, which expects another address or asset");
+            LogUnmatched(asset, address, incoming, $"memo {ForLog(memo)} belongs to invoice {invoice.Id}, which expects another address or asset");
             return;
         }
 
@@ -412,6 +412,10 @@ public class StellarListener(
         var memo = (memoValue ?? "").Trim();
         return memo.Length == 0 ? (null, "no memo") : (memo, null);
     }
+
+    // Anyone can send a memo, so characters that could make it look like another log line are replaced.
+    private static string ForLog(string memo) => string.Concat(memo.Select(c =>
+        char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? '?' : c));
 
     internal static bool IsRecorded(InvoiceEntity invoice, BTCPayServer.Payments.PaymentMethodId paymentMethodId, string paymentId) =>
         invoice.GetPayments(false).Any(p => p.Id == paymentId && p.PaymentMethodId == paymentMethodId);

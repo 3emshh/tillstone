@@ -27,7 +27,7 @@ using StoreData = BTCPayServer.Data.StoreData;
 
 namespace Tillstone.Tests;
 
-// One database for all listener tests, on the server TESTS_POSTGRES points to.
+// One database for all tests that need one, on the server TESTS_POSTGRES points to.
 public sealed class ListenerDatabase : IAsyncLifetime, ILog
 {
     internal DatabaseTester Tester { get; private set; } = null!;
@@ -59,7 +59,7 @@ public sealed class ListenerDatabase : IAsyncLifetime, ILog
 
 // Runs the listener against BTCPay's own invoice and payment code on a real database. Only Horizon is a fake.
 [Collection(nameof(OwnHorizonCollection))]
-public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixture<ListenerDatabase>, IAsyncLifetime
+public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLifetime
 {
     private const string StateKey = "Tillstone.StellarListenerState";
     private const long Ledger = 66_000_000;
@@ -244,6 +244,19 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
 
         await AssertReadButNotBooked(otherAddress, invoice);
         Assert.Contains($"belongs to invoice {invoice.Id}", Assert.Single(logger.Of(LogLevel.Warning)));
+    }
+
+    // Anyone can send a memo with a line break and text that looks like another log line.
+    [Fact]
+    public async Task LogsAMemoWithoutControlCharacters()
+    {
+        var address = horizon.CreateAccount();
+        await CreateInvoice(address);
+        horizon.Add(address, HorizonRecords.Payment(Ledger, address, "10.0000000", "12\r\n34\u001b[31m\u2028\u202e5é"));
+
+        await Poll();
+
+        Assert.Contains("(memo 12??34?[31m??5é matches no invoice)", Assert.Single(logger.Of(LogLevel.Warning)));
     }
 
     [Theory]

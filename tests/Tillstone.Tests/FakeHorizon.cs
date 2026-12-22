@@ -12,7 +12,7 @@ namespace Tillstone.Tests;
 // The Stellar SDK keeps its HttpClient in a static field per request type, so tests with their own
 // Horizon cannot run at the same time.
 [CollectionDefinition(nameof(OwnHorizonCollection), DisableParallelization = true)]
-public class OwnHorizonCollection;
+public class OwnHorizonCollection : ICollectionFixture<ListenerDatabase>;
 
 // Answers the listener's requests from memory, the way Horizon does.
 internal sealed class FakeHorizon : HttpMessageHandler
