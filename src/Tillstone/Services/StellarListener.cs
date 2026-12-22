@@ -412,6 +412,8 @@ public class StellarListener(
                 incoming.TransactionHash);
     }
 
+    internal const string NulInMemo = "memo with a NUL character";
+
     // The memo to match on, or the reason why this payment cannot be matched to an invoice.
     internal static (string Memo, string Problem) ReadMemo(string memoType, string memoValue)
     {
@@ -420,6 +422,9 @@ public class StellarListener(
         if (memoType != "text" && memoType != "id")
             return (null, $"memo type {memoType}");
         var memo = (memoValue ?? "").Trim();
+        // Postgres refuses this character. Looking such a memo up would fail every time and block the payments after it.
+        if (memo.Contains('\0'))
+            return (null, NulInMemo);
         return memo.Length == 0 ? (null, "no memo") : (memo, null);
     }
 

@@ -342,7 +342,7 @@ public class StellarPaymentLinkService(
         var reason = own is null
             ? problem switch
             {
-                null => localizer["The memo matches no invoice of this store."],
+                null or StellarListener.NulInMemo => localizer["The memo matches no invoice of this store."],
                 "no memo" => localizer["No memo."],
                 _ => localizer["The memo has a type that Tillstone does not use ({0}).", received.Payment.MemoType]
             }

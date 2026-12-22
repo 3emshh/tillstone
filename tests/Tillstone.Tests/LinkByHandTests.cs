@@ -324,11 +324,13 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     [Theory]
     [InlineData(null)]
     [InlineData("123")]
+    [InlineData("12\03")] // Postgres refuses this character
     public async Task LinksAPaymentWithoutOrWithAWrongMemo(string? memo)
     {
         var invoice = await CreateInvoice();
         horizon.Add(address, Payment(Ledger, "10.0000000", memo));
 
+        Assert.Equal(memo is null ? "No memo." : "The memo matches no invoice of this store.", Assert.Single((await GetPage()).Payments).Reason.Value);
         var vm = await Confirm(Id, invoice.Id);
         Assert.Equal((invoice.Id, 10m, 10m), (vm.Target.Invoice.Id, vm.Target.Due, vm.Payment.Received.Payment.Amount));
         Assert.Empty(await PaymentsOf(invoice)); // nothing happens before the confirmation

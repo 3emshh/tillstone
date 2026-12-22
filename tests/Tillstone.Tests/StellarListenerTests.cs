@@ -308,6 +308,23 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
     }
 
     // Anyone can send a memo with a line break and text that looks like another log line.
+    // Horizon removes this character from a memo, but Tillstone does not count on it.
+    [Fact]
+    public async Task AMemoWithANulCharacterDoesNotBlockTheNextPayment()
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        horizon.Add(address,
+            HorizonRecords.Payment(Ledger, address, "1.0000000", Memo(invoice) + "\0"),
+            HorizonRecords.Payment(Ledger + 1, address, "10.0000000", Memo(invoice)));
+
+        await Poll();
+
+        Assert.Equal([HorizonRecords.Id(Ledger + 1)], await PaymentIds(invoice));
+        Assert.EndsWith("was not matched to an invoice (memo with a NUL character)", Assert.Single(logger.Of(LogLevel.Warning)));
+        Assert.Empty(logger.Of(LogLevel.Error));
+    }
+
     [Fact]
     public async Task LogsAMemoWithoutControlCharacters()
     {
