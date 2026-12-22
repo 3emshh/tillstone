@@ -23,7 +23,7 @@
         @if (Model.OtherUsdcAddress != null)
         {
             <div class="alert alert-warning" role="note" id="TillstoneOtherUsdcAddress">
-                USDC payments go to another address than XLM payments: <span class="font-monospace text-break">@Model.OtherUsdcAddress</span>. The address below is the one for XLM. This page can only save one address for both.
+                USDC payments go to another address than XLM payments: <span class="font-monospace text-break">@Model.OtherUsdcAddress</span>. This page has one address for both, so saving it replaces both.
             </div>
         }
         <form method="post">

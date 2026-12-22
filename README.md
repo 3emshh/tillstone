@@ -12,13 +12,13 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a 
 - It follows BTCPay Server's own network: Stellar mainnet when BTCPay runs on mainnet (Horizon at `horizon.stellar.org`, Circle USDC issuer `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`), Stellar testnet for every other BTCPay network. The demo runs BTCPay on regtest, so it uses testnet.
 - A store uses one Stellar address for all its invoices. Each invoice gets its own memo, derived from the invoice id and the same for XLM and USDC, so payments can be told apart.
 - The checkout shows a QR code with a SEP-0007 payment link, plus the address, the memo and the amount, each with a copy button that also works from the keyboard.
-- A background listener polls Horizon (every 5 seconds on a small server), matches each payment to its invoice by memo and asset, and records it in BTCPay. Stellar payments are final once they are in a ledger, so the invoice is marked paid right away. Partial and late payments are handled by BTCPay as usual.
+- A background listener polls Horizon (every 5 seconds on a small server), matches each payment to its invoice by memo and asset, and records it in BTCPay. Stellar payments are final once they are in a ledger, so the invoice is marked paid right away. Partial and late payments are handled by BTCPay as usual. BTCPay uses the moment Tillstone records a payment, not its time on Stellar, so a payment sent just before the invoice expires and read just after it counts as paid late.
 - Customers can also pay with another asset through a Stellar path payment: they send, for example, XLM, and the store receives the exact USDC amount. Tillstone records the USDC and notes what the customer sent.
-- Customers with the Varial browser wallet (formerly Freighter) can pay with one button and approve the payment in the wallet. Tillstone builds the transaction on the server, as a path payment from XLM when the customer holds no USDC. The wallet signs it in the browser, and Tillstone sends it to Stellar only if it pays this invoice. Tillstone never sees a secret key.
+- Customers with the Varial browser wallet (formerly Freighter) can pay with one button and approve the payment in the wallet. Tillstone builds the transaction on the server, as a path payment from XLM when the customer holds no USDC. The wallet signs it in the browser, and Tillstone sends it to Stellar only if it is one payment in the right asset, to the store's address and with this invoice's memo. The amount is not checked there: BTCPay counts a smaller payment as a partial payment. Tillstone never sees a secret key.
 - The invoice page in BTCPay lists each Stellar payment with the sender, a link to the transaction on StellarExpert, and what the customer paid with.
 - Merchants can refund a payment in full or in part from the invoice page and sign the refund themselves with Varial. If the customer has no USDC trustline, the customer can get XLM instead. BTCPay's own "Issue Refund" button does not send a Stellar refund, and the invoice stays settled after a refund.
-- A payment that reaches the store address but matches no invoice is written to the server log as a warning.
-- Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on the Stellar network in use and whether it has a USDC trustline, and it refuses anything that looks like a secret key.
+- An XLM or USDC payment that reaches the store address but matches no invoice is written to the server log as a warning. This covers plain payments and path payments. Other assets, account merges and payments made by a contract are skipped without a log line.
+- Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on the Stellar network in use and whether it has a USDC trustline, and it refuses anything that looks like a secret key. If XLM and USDC were given different addresses through BTCPay's API, the screen shows that and only replaces them after a confirmation.
 
 ## How to run
 
@@ -154,6 +154,8 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - A real payment on mainnet. Mainnet was checked against mainnet Horizon (the settings screen and the listener), but no real money has gone through it yet.
 - Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.
 - A refund signed with the real Varial extension, and a refund on mainnet. Neither has been tested.
+- Payments made by a contract, for example from a contract wallet. The money arrives, but the invoice stays open and nothing is logged.
+- A payment that BTCPay keeps refusing to save. The listener retries it forever, and every later payment to that address waits behind it, also for other stores with the same address.
 - Payouts, EURC, other wallets (for example through Stellar Wallets Kit), and a page in BTCPay for payments that matched no invoice.
 - Scanning the QR code with a mobile wallet has not been tested.
 - A security review.
@@ -175,7 +177,7 @@ export TESTS_POSTGRES="User ID=postgres;Include Error Detail=true;Host=127.0.0.1
 
 The tests make their own database and drop it at the end. Remove the server with `docker stop tillstone-tests`.
 
-On every push to main, GitHub Actions runs all tests and builds `Tillstone.btcpay` the same way the Plugin Builder does. The file can be downloaded from the run's artifacts. After that it builds the demo images, checks that the demo starts, and publishes them.
+On every push to main, GitHub Actions runs all tests and builds `Tillstone.btcpay` the same way the Plugin Builder does. The file can be downloaded from the run's artifacts. After that it builds the demo images, checks that the demo starts, and publishes them as `latest` and under the commit hash.
 
 ## License
 
