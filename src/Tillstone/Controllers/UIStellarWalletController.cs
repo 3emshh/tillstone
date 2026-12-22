@@ -85,7 +85,7 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         var destAsset = ToSdkAsset(asset);
         Operation operation;
         string paysWith;
-        if (asset.Issuer.Length == 0 || HoldsEnough(account, asset, due))
+        if (asset.Issuer.Length == 0 || account.Spendable(asset) >= due)
         {
             operation = new PaymentOperation(destination, destAsset, amount);
             paysWith = $"{amount} {asset.Code}";
@@ -238,10 +238,6 @@ public class UIStellarWalletController(InvoiceRepository invoiceRepository, Stel
         asset.Issuer.Length == 0
             ? new AssetTypeNative()
             : new AssetTypeCreditAlphaNum4(asset.Code, asset.Issuer);
-
-    private static bool HoldsEnough(StellarAccount account, StellarAsset asset, decimal due) =>
-        account.Balances.Any(b => b.AssetCode == asset.Code && b.AssetIssuer == asset.Issuer
-                                  && b.Amount >= due);
 
     private static decimal RoundUp(decimal value) => decimal.Ceiling(value * 10_000_000m) / 10_000_000m;
 

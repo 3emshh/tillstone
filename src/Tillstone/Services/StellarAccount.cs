@@ -39,11 +39,12 @@ public sealed record StellarAccount(long Sequence, long SubentryCount, long NumS
 
     public bool HasTrustline(StellarAsset asset) => Find(asset) != null;
 
-    // What the account can send: not what open offers hold, and for XLM not the reserve either.
+    // What the account can send: not what open offers hold, nothing from a trustline that the issuer froze, and for XLM
+    // not the reserve either.
     public decimal Spendable(StellarAsset asset)
     {
         var balance = Find(asset);
-        if (balance is null)
+        if (balance is not { IsAuthorized: true })
             return 0;
         var amount = balance.Amount - balance.SellingLiabilities;
         if (asset.Issuer.Length == 0)
