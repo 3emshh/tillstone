@@ -85,9 +85,10 @@ public class HorizonClient(HttpClient http, string horizonUrl)
 }
 
 // A payment as the listener sees it, whatever the Stellar operation type. PaidWith is set only for path payments.
+// FromMuxed is set only when the customer paid from an address that starts with M: the account in From with a number for one of its users.
 public sealed record IncomingPayment(string Id, string TransactionHash, bool TransactionSuccessful, DateTimeOffset CreatedAt,
     string From, string To, string AssetType, string AssetCode, string AssetIssuer, decimal Amount,
-    string MemoType, string Memo, string PaidWith)
+    string MemoType, string Memo, string PaidWith, string FromMuxed)
 {
     // Returns null for an operation that is not a payment. Throws FormatException when a field the listener needs cannot be read.
     public static IncomingPayment Read(JsonElement record)
@@ -137,7 +138,8 @@ public sealed record IncomingPayment(string Id, string TransactionHash, bool Tra
                 : throw Unreadable("amount"),
             Required(Field(record, "transaction"), "memo_type"),
             Optional(Field(record, "transaction"), "memo"),
-            paidWith);
+            paidWith,
+            Optional(transfer, "from_muxed"));
     }
 
     // The place of a record in the list, also for operations that are not a payment.

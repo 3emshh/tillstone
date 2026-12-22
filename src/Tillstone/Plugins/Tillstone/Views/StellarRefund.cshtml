@@ -255,7 +255,9 @@
                     <div class="form-group">
                         <label for="Address" class="form-label">@StringLocalizer["Customer's Stellar address"]</label>
                         <input id="Address" class="form-control font-monospace" value="@Model.From" placeholder="G..." spellcheck="false" required />
-                        <div class="form-text">@(string.IsNullOrEmpty(Model.From) ? StringLocalizer["This payment came from a contract, so ask the customer for the address."] : StringLocalizer["Filled in with the address the payment came from."])</div>
+                        <div class="form-text">@(Model.FromSharedAccount ? StringLocalizer["This payment came from a shared account, for example of an exchange. Ask the customer for the right address and memo."]
+                            : string.IsNullOrEmpty(Model.From) ? StringLocalizer["This payment came from a contract, so ask the customer for the address."]
+                            : StringLocalizer["Filled in with the address the payment came from."])</div>
                     </div>
                     <div class="form-group">
                         <label for="Amount" class="form-label">@StringLocalizer["Amount"]</label>

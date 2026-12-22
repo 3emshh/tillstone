@@ -152,6 +152,7 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
         var details = Details(payment);
         Assert.Equal(HorizonRecords.Hash(Ledger), details.TransactionHash);
         Assert.Equal(HorizonRecords.Customer, details.From);
+        Assert.Equal("", details.FromMuxed);
         Assert.Equal("", details.PaidWith);
         Assert.Equal([payment.Id], received);
         Assert.Empty(logger.Of(LogLevel.Error));
@@ -333,6 +334,29 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
         Assert.Equal(Usdc.PaymentMethodId, payment.PaymentMethodId);
         Assert.Equal(9.5m, payment.Value);
         Assert.Equal("21.2500000 XLM", Details(payment).PaidWith);
+    }
+
+    [Theory]
+    [InlineData("payment")]
+    [InlineData("path_payment_strict_send")]
+    [InlineData("path_payment_strict_receive")]
+    public async Task KeepsTheMuxedAddressOfTheCustomer(string type)
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        var muxed = new MuxedAccountMed25519(KeyPair.FromAccountId(HorizonRecords.Customer), 7).Address;
+        var record = type == "payment"
+            ? HorizonRecords.Payment(Ledger, address, "10.0000000", Memo(invoice))
+            : HorizonRecords.PathPayment(type, Ledger, address, "10.0000000", Xlm, "21.2500000", Usdc, Memo(invoice));
+        record["from_muxed"] = muxed;
+        record["from_muxed_id"] = "7";
+        horizon.Add(address, record);
+
+        await Poll();
+
+        var details = Details(Assert.Single(await PaymentsOf(invoice)));
+        Assert.StartsWith("M", details.FromMuxed);
+        Assert.Equal((HorizonRecords.Customer, muxed), (details.From, details.FromMuxed));
     }
 
     [Fact]

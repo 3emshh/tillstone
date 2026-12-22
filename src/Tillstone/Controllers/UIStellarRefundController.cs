@@ -38,6 +38,8 @@ public class UIStellarRefundController(StellarRefundService refunds, Transaction
             payment = await refunds.CheckPending(target);
 
         var currency = payment.Asset.Code;
+        var details = payment.Details;
+        var isShared = !string.IsNullOrEmpty(details.FromMuxed);
         return View("StellarRefund", new StellarRefundViewModel
         {
             StoreId = storeId,
@@ -48,8 +50,10 @@ public class UIStellarRefundController(StellarRefundService refunds, Transaction
             Refundable = UIStellarWalletController.Format(payment.Refundable),
             CanRefund = payment.Refundable > 0,
             // A contract cannot be paid back this way, so the merchant has to ask the customer for an address.
-            From = StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(payment.Details.From) ? payment.Details.From : "",
-            Refunds = payment.Details.Refunds
+            // The same for a shared account, because only its owner knows which of the users paid.
+            From = !isShared && StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(details.From) ? details.From : "",
+            FromSharedAccount = isShared,
+            Refunds = details.Refunds
                 .Select(r => (r, transactionLinks.GetTransactionLink(payment.Asset.PaymentMethodId, r.TransactionHash)))
                 .ToList()
         });

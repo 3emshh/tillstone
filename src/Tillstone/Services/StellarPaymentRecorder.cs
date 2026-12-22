@@ -38,6 +38,7 @@ public class StellarPaymentRecorder(
         {
             TransactionHash = incoming.TransactionHash,
             From = incoming.From,
+            FromMuxed = incoming.FromMuxed ?? "",
             PaidWith = incoming.PaidWith ?? "",
             LinkedByHand = linkedByHand
         };
