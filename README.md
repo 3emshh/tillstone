@@ -2,24 +2,25 @@
 
 [![Build and test](https://github.com/3emshh/tillstone/actions/workflows/build.yml/badge.svg)](https://github.com/3emshh/tillstone/actions/workflows/build.yml)
 
-Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a store accept payments on the Stellar network, in XLM and in USDC. Payments go straight to the store's own Stellar account. Tillstone never asks for a secret key and never holds funds.
+Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org) that lets a store accept payments on the Stellar network, in XLM, USDC and EURC. Payments go straight to the store's own Stellar account. Tillstone never asks for a secret key and never holds funds.
 
 > **Status:** hackathon build for Stellar Hacks: Full Orbit (December 2026). Real payments have only been tested on Stellar **testnet**. On a BTCPay Server that runs on mainnet, Tillstone uses Stellar mainnet and real money, but it has not had a security review yet. Do not use it with real money yet.
 
 ## What it does
 
-- Adds two payment methods to BTCPay Server 2.5.1: `XLM-STELLAR` and `USDC-STELLAR` (Circle USDC).
-- It follows BTCPay Server's own network: Stellar mainnet when BTCPay runs on mainnet (Horizon at `horizon.stellar.org`, Circle USDC issuer `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`), Stellar testnet for every other BTCPay network. The demo runs BTCPay on regtest, so it uses testnet.
-- A store uses one Stellar address for all its invoices. Each invoice gets its own memo, derived from the invoice id and the same for XLM and USDC, so payments can be told apart.
+- Adds three payment methods to BTCPay Server 2.5.1: `XLM-STELLAR`, `USDC-STELLAR` and `EURC-STELLAR`. USDC and EURC only count when they are issued by Circle.
+- 1 EURC counts as 1 EUR, so an invoice of 10 EUR asks for exactly 10 EURC. EURC is off until the merchant turns it on.
+- It follows BTCPay Server's own network: Stellar mainnet when BTCPay runs on mainnet (Horizon at `horizon.stellar.org`, Circle USDC issuer `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`, Circle EURC issuer `GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2`), Stellar testnet for every other BTCPay network. The demo runs BTCPay on regtest, so it uses testnet.
+- A store uses one Stellar address for all its invoices. Each invoice gets its own memo, derived from the invoice id and the same for every asset, so payments can be told apart.
 - The checkout shows a QR code with a SEP-0007 payment link, plus the address, the memo and the amount, each with a copy button that also works from the keyboard.
 - A background listener polls Horizon (every 5 seconds on a small server), matches each payment to its invoice by memo and asset, and records it in BTCPay. Stellar payments are final once they are in a ledger, so the invoice is marked paid right away. Partial and late payments are handled by BTCPay as usual. BTCPay uses the moment Tillstone records a payment, not its time on Stellar, so a payment sent just before the invoice expires and read just after it counts as paid late.
-- Customers can also pay with another asset through a Stellar path payment: they send, for example, XLM, and the store receives the exact USDC amount. Tillstone records the USDC and notes what the customer sent.
-- Customers with the Varial browser wallet (formerly Freighter) can pay with one button and approve the payment in the wallet. Tillstone builds the transaction on the server, as a path payment from XLM when the customer holds no USDC. The wallet signs it in the browser, and Tillstone sends it to Stellar only if it is one payment in the right asset, to the store's address and with this invoice's memo. The amount is not checked there: BTCPay counts a smaller payment as a partial payment. Tillstone never sees a secret key.
+- Customers can also pay with another asset through a Stellar path payment: they send, for example, XLM, and the store receives the exact USDC amount. Tillstone records the USDC and notes what the customer sent. This needs a route on Stellar from XLM to the asset of the invoice. On 22 December 2026 there was one for EURC on mainnet, but not on testnet.
+- Customers with the Varial browser wallet (formerly Freighter) can pay with one button and approve the payment in the wallet. Tillstone builds the transaction on the server, as a path payment from XLM when the customer does not hold enough of the USDC or EURC that the invoice asks for. The wallet signs it in the browser, and Tillstone sends it to Stellar only if it is one payment in the right asset, to the store's address and with this invoice's memo. The amount is not checked there: BTCPay counts a smaller payment as a partial payment. Tillstone never sees a secret key.
 - The invoice page in BTCPay lists each Stellar payment with the sender, a link to the transaction on StellarExpert, and what the customer paid with.
-- Merchants can refund a payment in full or in part from the invoice page and sign the refund themselves with Varial. If the customer has no USDC trustline, the customer can get XLM instead. BTCPay's own "Issue Refund" button does not send a Stellar refund, and the invoice stays settled after a refund.
-- An XLM or USDC payment that reaches the store address but matches no invoice is written to the server log as a warning. This covers plain payments and path payments. Other assets, account merges and payments made by a contract are skipped without a log line.
+- Merchants can refund a payment in full or in part from the invoice page and sign the refund themselves with Varial. If the customer has no trustline for the USDC or EURC, the customer can get XLM instead, as long as Stellar can convert it. BTCPay's own "Issue Refund" button does not send a Stellar refund, and the invoice stays settled after a refund.
+- An XLM, USDC or EURC payment that reaches the store address but matches no invoice is written to the server log as a warning. This covers plain payments and path payments. Other assets, account merges and payments made by a contract are skipped without a log line.
 - Merchants can see the payments that are on no invoice under Wallets > Stellar > Payments without an invoice, with the reason, and link one to an invoice by hand. That also works for a payment made by a contract. The page suggests unpaid invoices that ask for exactly that amount, and shows the payment and the invoice next to each other before anything is linked. The invoice page marks the payment as "linked by hand".
-- Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on the Stellar network in use and whether it has a USDC trustline, and it refuses anything that looks like a secret key. If XLM and USDC were given different addresses through BTCPay's API, the screen shows that and only replaces them after a confirmation.
+- Merchants set it up in BTCPay under Wallets > Stellar: one address and a switch per asset. The screen checks that the account exists on the Stellar network in use and whether it has a trustline for USDC and for EURC, and it refuses anything that looks like a secret key. If the assets were given different addresses through BTCPay's API, the screen shows that and only replaces them after a confirmation.
 
 ## How to run
 
@@ -55,7 +56,7 @@ If you downloaded the images before, get the latest ones first with `docker comp
 
 ### Set it up by hand
 
-Skip this and the next four sections if you used `setup`. Open http://localhost:14142. The first account you register becomes the server admin. Create a store.
+Skip this and the next five sections if you used `setup`. Open http://localhost:14142. The first account you register becomes the server admin. Create a store.
 
 ### Two testnet accounts
 
@@ -95,6 +96,21 @@ Get test USDC for the customer address from Circle's faucet at https://faucet.ci
 docker compose -f demo/docker-compose.yml run --rm testpayer pay customer <merchant address> <amount> <memo> USDC
 ```
 
+### Pay an invoice in EURC
+
+Both accounts need a EURC trustline, and the customer needs some test EURC.
+
+```sh
+docker compose -f demo/docker-compose.yml run --rm testpayer trust merchant EURC
+docker compose -f demo/docker-compose.yml run --rm testpayer trust customer EURC
+```
+
+Get test EURC for the customer address from Circle's faucet at https://faucet.circle.com (choose EURC and Stellar Testnet). Then turn on "Accept EURC" under Wallets > Stellar, pick EURC on the checkout of a new invoice, and pay:
+
+```sh
+docker compose -f demo/docker-compose.yml run --rm testpayer pay customer <merchant address> <amount> <memo> EURC
+```
+
 ### Pay a USDC invoice with XLM
 
 The store still receives exactly the USDC amount; the Stellar DEX converts the customer's XLM on the way. The merchant needs the USDC trustline, the customer does not.
@@ -111,9 +127,9 @@ This is the quickest way to pay, because the wallet fills in the address, the am
 
 1. Install [Varial Wallet](https://chromewebstore.google.com/detail/bcacfldlkkdogcmkkibnjlakofdplcbk) (formerly Freighter), create a wallet and switch it to Test Net.
 2. Fund the wallet with testnet XLM by opening `https://friendbot.stellar.org/?addr=<your wallet address>`.
-3. Open the checkout of a new invoice and choose XLM or USDC. Click "Pay with Varial", then approve the connection and the payment in the wallet.
+3. Open the checkout of a new invoice and choose XLM, USDC or EURC. Click "Pay with Varial", then approve the connection and the payment in the wallet.
 
-The button only shows when the extension is installed, so reload the checkout if it was already open. The wallet does not need any USDC: for a USDC invoice Tillstone then builds a payment that converts XLM on the way.
+The button only shows when the extension is installed, so reload the checkout if it was already open. The wallet does not need any USDC: for a USDC invoice Tillstone then builds a payment that converts XLM on the way. For EURC that did not work on testnet on 22 December 2026, so there the wallet needs EURC itself.
 
 Stop everything with `docker compose -f demo/docker-compose.yml down`.
 
@@ -130,6 +146,8 @@ A few of the testnet transactions from development. The links open StellarExpert
 - [A 1 EUR invoice paid in USDC by a customer who sent XLM](https://stellar.expert/explorer/testnet/tx/a58631f7389e1881f0cc36aa6a46d4b73437dfacac410b872b46f1d8a5ec4146) (1.0693913 USDC)
 - [A refund to a customer without a USDC trustline](https://stellar.expert/explorer/testnet/tx/951ed5af327372e842b9b538f8f70cbb0363c8ef4a52f2fc16b5c250b1004a41): 1 USDC left the store's wallet, the customer received 9.0472822 XLM. A test script signed it, not the Varial extension.
 - [A payment without a memo, linked to its invoice by hand](https://stellar.expert/explorer/testnet/tx/d60818f9a2530d333e6518ed933d0e8de773c847ae11e5a90bec0eaa34d61b40) (9.022037 XLM), after which BTCPay marked the invoice as settled
+- [An invoice of 5 EUR paid in EURC](https://stellar.expert/explorer/testnet/tx/e973d3374cfb8376f61ca998e99385ec4c95ee3578ce97e105ddbfab75768ebf): the store received exactly 5 EURC. A test script signed it, not the Varial extension.
+- [A refund of 2 of those 5 EURC](https://stellar.expert/explorer/testnet/tx/ab02775fbe271e37d1c88b993491f4e7fc14593137dc48383d63b8cb9d127d0d), also signed by a test script
 
 The full record, with what was measured and what was not, is in [docs/evidence/LOG.md](docs/evidence/LOG.md).
 
@@ -152,7 +170,7 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - The page and the link steps ask Horizon at most 10 times at once per user, followed by one every 6 seconds, like the refund page.
 - A refund is saved with its payment before it is sent to Stellar. If the answer gets lost, the refund stays pending and its amount cannot be refunded again until Stellar shows what happened.
 - If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really recorded, also when a merchant linked it to another invoice than its memo says.
-- The settings screen only turns USDC on when the store account has a trustline for Circle's USDC. Without it Stellar refuses every USDC payment to that account. The check is skipped when Horizon cannot be reached, and BTCPay's API does not do it.
+- The settings screen only turns USDC or EURC on when the store account has a trustline for that asset from Circle. Without it Stellar refuses every payment in that asset to the account. The check is skipped when Horizon cannot be reached, and BTCPay's API does not do it.
 - The wallet button offers a network fee of at most 0.02 XLM. Stellar charges only what is needed at that moment, with a minimum of 0.00001 XLM.
 - The two public endpoints behind the wallet button use BTCPay's own rate limiter: 10 calls at once from one visitor and 30 from all visitors together, both followed by one every 6 seconds. All IPv6 addresses in the same /64 count as one visitor. The limit for the whole server protects the Horizon requests the listener needs. The limit per visitor needs a reverse proxy that passes on the real address, like BTCPay's own limits per IP address; without one, a visitor can get around it with a made-up X-Forwarded-For header, and can then use up the limit for everyone. A customer who is refused can still pay with the QR code or by hand.
 - The plugin is built and packed the same way BTCPay's Plugin Builder does it (`dotnet publish`, then `BTCPayServer.PluginPacker`). The demo runs it inside the official `btcpayserver/btcpayserver:2.5.1` image.
@@ -167,7 +185,8 @@ The full record, with what was measured and what was not, is in [docs/evidence/L
 - Showing everything that reaches an address. The page with payments that are on no invoice leaves out the XLM that created the account, account merges, claimable balances, and contract calls that Horizon reports as a mint instead of a transfer. It only reads the address in the store's settings now, not an address the store used before.
 - A payment that BTCPay keeps refusing to save. The listener retries it forever, and every later payment to that address waits behind it, also for other stores with the same address.
 - A limit per user. The 3 addresses per round are counted per store, so someone who makes many stores on the same server can still slow the listener down.
-- Payouts, EURC, and other wallets (for example through Stellar Wallets Kit).
+- Paying a EURC invoice with XLM, refunding EURC as XLM, and EURC with the real Varial extension. None of these has been tested with a real transaction.
+- Payouts, and other wallets (for example through Stellar Wallets Kit).
 - Scanning the QR code with a mobile wallet has not been tested.
 - A security review.
 

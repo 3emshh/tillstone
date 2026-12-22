@@ -128,3 +128,12 @@ Weekly record of what was built and measured. Every entry points to a commit or 
 - 12 quick reloads of the page by one user: 10 were handled and 2 were refused with status 429.
 - A link request without an antiforgery token got status 400. Users with BTCPay's Employee and Guest roles, which may modify invoices, could open all pages. The Wallet Manager role, which may not view invoices, was refused.
 - Not tested on testnet: a contract that makes two transfers in one operation, a contract wallet as the sender, linking a USDC payment, and signing a refund of a linked payment. Unit tests with a fake Horizon cover these.
+
+### 2026-12-22: EURC from Circle
+
+- An invoice of 5 EUR asked for exactly 5 EURC, and the store received 5 EURC in transaction e973d3374cfb8376f61ca998e99385ec4c95ee3578ce97e105ddbfab75768ebf.
+- 2 of those 5 EURC were refunded in transaction ab02775fbe271e37d1c88b993491f4e7fc14593137dc48383d63b8cb9d127d0d.
+- A test script signed both, not the Varial extension.
+- Horizon was asked for a route from XLM to 10 EURC. On mainnet it gave 2 routes, the cheapest for 96.3806701 XLM. On testnet it gave none, so a customer there needs EURC itself.
+- In a new store with XLM, USDC and EURC on, an invoice of 10 EUR asked for 10 EURC, 10.7006337 USDC or 96.5016232 XLM. A payment of 96.5016232 XLM with a wrong memo was linked to it by hand, and BTCPay marked it Settled: invoice 5YMhu5TUUq8Yukb8Q69H7J, transaction e56e5fa1eaf24a07354aa99bb13c4649879e877e9d8eea04329f61c9fb34e745.
+- Not tested with a real transaction: paying a EURC invoice with XLM, refunding EURC as XLM, EURC with the real Varial extension, and linking a EURC payment by hand. Tests with a fake Horizon cover these, except the extension.
