@@ -48,9 +48,9 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         var error = StellarAddress.Validate(vm.Address);
         if (error != null)
         {
-            if (vm.Address.StartsWith("S", StringComparison.Ordinal))
+            if (StellarAddress.LooksLikeSecretKey(vm.Address))
             {
-                // Never echo something that looks like a secret key back into the page.
+                // Never put a secret key back into the page.
                 ModelState.Remove(nameof(vm.Address));
                 vm.Address = "";
             }
