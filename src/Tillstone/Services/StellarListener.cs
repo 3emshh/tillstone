@@ -41,6 +41,7 @@ public class StellarListener(
 {
     private const string StateKey = "Tillstone.StellarListenerState";
     private const int MaxPagesPerRound = 5;
+    private const int MaxAddressesPerStore = 3;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
     // Addresses that could not be read on the last poll, so the warning is logged once and not every 5 seconds.
@@ -49,7 +50,7 @@ public class StellarListener(
     // Payments BTCPay did not save on the last poll, so the error is logged once per payment.
     private readonly HashSet<string> failingPayments = new();
 
-    // When each address was last read (a counter, not a time), so the one that waited longest goes first.
+    // When each address was last read, or first seen (a counter, not a time), so the one that waited longest goes first.
     private readonly Dictionary<string, long> lastRead = new();
     private long reads;
     private DateTimeOffset nextResetCheck = DateTimeOffset.MinValue;
@@ -97,7 +98,7 @@ public class StellarListener(
     {
         var state = await settingsRepository.GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
         var round = new Round(state);
-        var openAddresses = new HashSet<string>();
+        var openAddresses = new Dictionary<string, HashSet<string>>(); // by store
         foreach (var asset in network.Assets)
         {
             var pmi = asset.PaymentMethodId;
@@ -107,7 +108,11 @@ public class StellarListener(
                 var destination = invoice.GetPaymentPrompt(pmi)?.Destination;
                 if (string.IsNullOrEmpty(destination))
                     continue;
-                openAddresses.Add(destination);
+                if (!openAddresses.TryGetValue(invoice.StoreId, out var ofStore))
+                    openAddresses[invoice.StoreId] = ofStore = new HashSet<string>();
+                ofStore.Add(destination);
+                if (!lastRead.ContainsKey(destination))
+                    lastRead[destination] = ++reads;
                 if (!state.Cursors.ContainsKey(destination)
                     && (!state.WaitingSince.TryGetValue(destination, out var since) || invoice.InvoiceTime < since))
                 {
@@ -126,7 +131,7 @@ public class StellarListener(
         // Keep watching every store address seen before, so a payment that arrives after its
         // invoice expired is still recorded (BTCPay then marks the invoice as paid late).
         TimeSpan? limited = null;
-        foreach (var address in AddressesToRead(openAddresses, state.Cursors.Keys.Concat(state.WaitingSince.Keys), lastRead))
+        foreach (var address in AddressesToRead(openAddresses.Values, state.Cursors.Keys.Concat(state.WaitingSince.Keys), lastRead))
         {
             lastRead[address] = ++reads;
             try
@@ -210,14 +215,18 @@ public class StellarListener(
     internal static bool IsFromBeforeReset(string cursor, long latestLedger) =>
         long.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && (id >> 32) > latestLedger + 1000;
 
-    // Every address with an open invoice, plus one of the other known addresses per round. Old addresses
-    // only matter for late payments, so they take turns. The address that waited longest goes first.
-    internal static List<string> AddressesToRead(HashSet<string> open, IEnumerable<string> known, Dictionary<string, long> lastRead)
+    // At most three addresses with an open invoice for each store, so one store cannot make every other store wait.
+    // An address that stores share is read when it is the turn of any of them. One of the other known addresses is
+    // added per round: they only matter for late payments. The address that waited longest goes first.
+    internal static List<string> AddressesToRead(IReadOnlyCollection<HashSet<string>> openPerStore, IEnumerable<string> known, Dictionary<string, long> lastRead)
     {
         long LastRead(string address) => lastRead.GetValueOrDefault(address);
-        var addresses = open.ToList();
-        addresses.AddRange(known.Where(a => !open.Contains(a)).OrderBy(LastRead).Take(1));
-        return addresses.OrderBy(LastRead).ToList();
+        var open = openPerStore.SelectMany(addresses => addresses).ToHashSet();
+        return openPerStore.SelectMany(addresses => addresses.OrderBy(LastRead).Take(MaxAddressesPerStore))
+            .Concat(known.Where(a => !open.Contains(a)).OrderBy(LastRead).Take(1))
+            .Distinct()
+            .OrderBy(LastRead)
+            .ToList();
     }
 
     // Horizon allows 3600 requests per hour per IP address by default. 1.5 seconds per request keeps the

@@ -229,23 +229,24 @@ public class ListenerTests
 
 public class ListenerPacingTests
 {
-    // Open addresses, addresses without an open invoice.
+    // Stores, addresses with an open invoice per store, addresses without an open invoice.
     [Theory]
-    [InlineData(1, 0)]
-    [InlineData(3, 40)]
-    [InlineData(50, 200)]
-    [InlineData(0, 500)]
-    public void StaysUnderTheRateLimitAndReadsEveryAddress(int openCount, int otherCount)
+    [InlineData(1, 1, 0)]
+    [InlineData(3, 1, 40)]
+    [InlineData(50, 1, 200)]
+    [InlineData(0, 0, 500)]
+    [InlineData(2, 60, 20)]
+    public void StaysUnderTheRateLimitAndReadsEveryAddress(int storeCount, int openCount, int otherCount)
     {
-        var open = Enumerable.Range(0, openCount).Select(i => $"open{i}").ToHashSet();
-        var known = open.Concat(Enumerable.Range(0, otherCount).Select(i => $"other{i}")).ToList();
+        var stores = Enumerable.Range(0, storeCount).Select(s => Enumerable.Range(0, openCount).Select(i => $"open{s}-{i}").ToHashSet()).ToList();
+        var known = stores.SelectMany(s => s).Concat(Enumerable.Range(0, otherCount).Select(i => $"other{i}")).ToList();
         var lastRead = new Dictionary<string, long>();
         long reads = 0;
         var seconds = 0.0;
-        for (var round = 0; round <= otherCount; round++)
+        for (var round = 0; round <= Math.Max(otherCount, openCount / 3); round++)
         {
-            var addresses = StellarListener.AddressesToRead(open, known, lastRead);
-            Assert.True(open.IsSubsetOf(addresses));
+            var addresses = StellarListener.AddressesToRead(stores, known, lastRead);
+            Assert.All(stores, s => Assert.Equal(Math.Min(openCount, 3), addresses.Count(s.Contains)));
             foreach (var address in addresses)
                 lastRead[address] = ++reads;
             seconds += StellarListener.PauseAfter(addresses.Count).TotalSeconds;

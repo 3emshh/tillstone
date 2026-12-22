@@ -651,6 +651,57 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
         Assert.Empty(logger.Of(LogLevel.Error));
     }
 
+    [Fact]
+    public async Task ReadsAtMostThreeAddressesOfOneStorePerRoundInTurn()
+    {
+        var busyStore = await CreateStore();
+        var busy = new List<string>();
+        for (var i = 0; i < 7; i++)
+        {
+            busy.Add(horizon.CreateAccount());
+            await CreateInvoice(busy[i], store: busyStore);
+        }
+        var other = horizon.CreateAccount();
+        await CreateInvoice(other);
+        var added = horizon.CreateAccount();
+
+        var read = new List<string>();
+        for (var round = 0; round < 4; round++)
+        {
+            var addresses = await PollAndGetAddresses();
+            Assert.Equal(1, addresses.Count(a => a == other));
+            Assert.Equal(3, addresses.Count(a => a != other));
+            read.AddRange(addresses.Where(a => a != other));
+            if (round == 0)
+                await CreateInvoice(added, store: busyStore);
+        }
+
+        Assert.Equal(busy.Order(), read.Take(7).Order());
+        // The ones that were read first are next, and only then the address that came after them.
+        Assert.Equal([read[0], read[1], read[2], added], read.Skip(7).Take(4));
+    }
+
+    [Fact]
+    public async Task AnAddressThatStoresShareIsReadForEachStoreThatWaitsForIt()
+    {
+        var shared = horizon.CreateAccount();
+        var busyStore = await CreateStore();
+        for (var i = 0; i < 6; i++)
+            await CreateInvoice(horizon.CreateAccount(), store: busyStore);
+        await CreateInvoice(shared, store: busyStore);
+        await CreateInvoice(shared);
+
+        for (var round = 0; round < 4; round++)
+            Assert.Contains(shared, await PollAndGetAddresses());
+    }
+
+    private async Task<List<string>> PollAndGetAddresses()
+    {
+        horizon.Requests.Clear();
+        await Poll();
+        return horizon.Requests.Where(r => r.Contains("/payments?")).Select(r => r.Split('/')[2]).ToList();
+    }
+
     // Payments to the same address that belong to no invoice, in the ledger given, after transaction 1.
     private void AddOtherPayments(string address, long ledger, int count) =>
         horizon.Add(address, Enumerable.Range(2, count).Select(i => HorizonRecords.Payment(ledger, address, "1.0000000", null, transaction: i)).ToArray());
@@ -675,18 +726,22 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IClassFixt
     private async Task<StellarListenerState> SavedState() =>
         await CreateSettings().GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
 
-    // Follows the steps of BTCPay's invoice controller, with fixed rates.
-    private async Task<InvoiceEntity> CreateInvoice(string address, DateTimeOffset? invoiceTime = null)
+    private async Task<StoreData> CreateStore()
     {
         var store = new StoreData { Id = Guid.NewGuid().ToString("N"), StoreName = "Test store" };
         store.SetStoreBlob(new StoreBlob());
+        await using var context = database.Tester.CreateContext();
+        context.Stores.Add(store);
+        await context.SaveChangesAsync(Cancellation);
+        return store;
+    }
+
+    // Follows the steps of BTCPay's invoice controller, with fixed rates.
+    private async Task<InvoiceEntity> CreateInvoice(string address, DateTimeOffset? invoiceTime = null, StoreData? store = null)
+    {
+        store ??= await CreateStore();
         foreach (var handler in handlers)
             store.SetPaymentMethodConfig(handler, new StellarPaymentMethodConfig { Address = address });
-        await using (var context = database.Tester.CreateContext())
-        {
-            context.Stores.Add(store);
-            await context.SaveChangesAsync(Cancellation);
-        }
 
         var invoice = invoices.CreateNewInvoice(store.Id);
         invoice.Currency = "USD";
