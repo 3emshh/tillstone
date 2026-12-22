@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using BTCPayServer;
@@ -11,8 +12,6 @@ using BTCPayServer.Events;
 using BTCPayServer.Services.Invoices;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using StellarDotnetSdk.Requests;
-using StellarDotnetSdk.Responses.Operations;
 using Tillstone.Payments;
 
 namespace Tillstone.Services;
@@ -32,6 +31,7 @@ public class StellarListener(
     PaymentMethodHandlerDictionary handlers,
     EventAggregator eventAggregator,
     StellarNetwork network,
+    HorizonClient horizon,
     StellarDotnetSdk.Server server,
     ILogger<StellarListener> logger) : BackgroundService
 {
@@ -42,17 +42,12 @@ public class StellarListener(
     private readonly HashSet<string> failingAddresses = new();
 
     // Payments BTCPay did not save on the last poll, so the error is logged once per payment.
-    private readonly HashSet<long> failingPayments = new();
+    private readonly HashSet<string> failingPayments = new();
 
     // When each address was last read (a counter, not a time), so the one that waited longest goes first.
     private readonly Dictionary<string, long> lastRead = new();
     private long reads;
     private DateTimeOffset nextResetCheck = DateTimeOffset.MinValue;
-
-    // A payment to the store as the listener sees it, whatever the Stellar operation type.
-    // PaidWith is set only for path payments.
-    private sealed record IncomingPayment(OperationResponse Operation, string From, string To,
-        string AssetType, string AssetCode, string AssetIssuer, string Amount, string PaidWith);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -61,7 +56,7 @@ public class StellarListener(
             var pause = PollInterval;
             try
             {
-                pause = await PollOnce(server, stoppingToken);
+                pause = await PollOnce(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -84,7 +79,7 @@ public class StellarListener(
     }
 
     // Returns how long to wait before the next round.
-    private async Task<TimeSpan> PollOnce(StellarDotnetSdk.Server server, CancellationToken cancellationToken)
+    internal async Task<TimeSpan> PollOnce(CancellationToken cancellationToken)
     {
         var state = await settingsRepository.GetSettingAsync<StellarListenerState>(StateKey) ?? new StellarListenerState();
         var openAddresses = new HashSet<string>();
@@ -105,7 +100,7 @@ public class StellarListener(
         if (network == StellarNetwork.Testnet && state.Cursors.Count > 0 && DateTimeOffset.UtcNow >= nextResetCheck)
         {
             requests++;
-            changed = await RestartAfterReset(server, state, cancellationToken);
+            changed = await RestartAfterReset(state, cancellationToken);
         }
 
         // Keep watching every store address seen before, so a payment that arrives after its
@@ -120,7 +115,7 @@ public class StellarListener(
             try
             {
                 // One read per address; each payment is matched to its asset below.
-                newCursor = await ProcessAddress(server, address, cursor, cancellationToken);
+                newCursor = await ProcessAddress(address, cursor, cancellationToken);
             }
             catch (StellarDotnetSdk.Exceptions.TooManyRequestsException e)
             {
@@ -156,7 +151,7 @@ public class StellarListener(
 
     // Stellar testnet is reset now and then and starts again at ledger 1. The saved cursors then point
     // to a ledger that does not exist yet, and Horizon answers those with an empty page instead of an error.
-    private async Task<bool> RestartAfterReset(StellarDotnetSdk.Server server, StellarListenerState state, CancellationToken cancellationToken)
+    private async Task<bool> RestartAfterReset(StellarListenerState state, CancellationToken cancellationToken)
     {
         nextResetCheck = DateTimeOffset.UtcNow.AddHours(1);
         long latestLedger;
@@ -206,67 +201,60 @@ public class StellarListener(
     internal static TimeSpan PauseWhenLimited(TimeSpan? retryAfter) =>
         TimeSpan.FromSeconds(Math.Clamp((retryAfter ?? TimeSpan.FromMinutes(1)).TotalSeconds, 5, 3600));
 
-    private async Task<string> ProcessAddress(StellarDotnetSdk.Server server, string address,
-        string cursor, CancellationToken cancellationToken)
+    private async Task<string> ProcessAddress(string address, string cursor, CancellationToken cancellationToken)
     {
-        List<OperationResponse> records;
-        if (cursor is null)
-        {
-            // First time we see this address: read its latest payments, so a payment made
-            // right after the first invoice is not missed.
-            var page = await server.Payments.ForAccount(address).IncludeTransaction()
-                .Order(OrderDirection.DESC).Limit(100).Execute();
-            records = page.Records.AsEnumerable().Reverse().ToList();
-        }
-        else
-        {
-            var page = await server.Payments.ForAccount(address).IncludeTransaction()
-                .Cursor(cursor).Order(OrderDirection.ASC).Limit(200).Execute();
-            records = page.Records;
-        }
-
+        // The first time an address is seen this reads its latest payments, so a payment made
+        // right after the first invoice is not missed.
+        var records = await horizon.GetPayments(address, cursor, cancellationToken);
         var lastCursor = cursor;
         foreach (var record in records)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var incoming = ToIncoming(record);
-            if (incoming != null)
+            var pagingToken = IncomingPayment.ReadPagingToken(record);
+            var incoming = ReadPayment(record, pagingToken);
+            var asset = incoming is null ? null : network.Assets.FirstOrDefault(a => a.Matches(incoming.AssetType, incoming.AssetCode, incoming.AssetIssuer));
+            if (asset != null)
             {
-                var asset = network.Assets.FirstOrDefault(a => Matches(a, incoming));
-                if (asset != null)
+                try
                 {
-                    try
-                    {
-                        await HandlePayment(asset, address, incoming);
-                        failingPayments.Remove(record.Id);
-                    }
-                    catch (Exception e) when (!cancellationToken.IsCancellationRequested)
-                    {
-                        // Stop before this payment, so the next poll starts with it again and no payment is skipped.
-                        if (failingPayments.Add(record.Id))
-                            logger.LogError(e, "Tillstone: could not record the payment in transaction {TransactionHash}, will keep trying", record.TransactionHash);
-                        return lastCursor;
-                    }
+                    await HandlePayment(asset, address, incoming);
+                    failingPayments.Remove(incoming.Id);
+                }
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Stop before this payment, so the next poll starts with it again and no payment is skipped.
+                    if (failingPayments.Add(incoming.Id))
+                        logger.LogError(e, "Tillstone: could not record the payment in transaction {TransactionHash}, will keep trying", incoming.TransactionHash);
+                    return lastCursor;
                 }
             }
-            lastCursor = record.PagingToken;
+            lastCursor = pagingToken;
         }
 
         return lastCursor;
     }
 
+    // Returns null when the record is not a payment. One that cannot be read must not hold up the payments after it.
+    private IncomingPayment ReadPayment(JsonElement record, string pagingToken)
+    {
+        try
+        {
+            return IncomingPayment.Read(record);
+        }
+        catch (Exception e)
+        {
+            logger.LogError("Tillstone: skipped operation {OperationId} in transaction {TransactionHash}, check it by hand: {Error}",
+                pagingToken, IncomingPayment.ReadTransactionHash(record), e.Message);
+            return null;
+        }
+    }
+
     private async Task HandlePayment(StellarAsset asset, string address, IncomingPayment incoming)
     {
-        var operation = incoming.Operation;
-        if (incoming.To != address || !operation.TransactionSuccessful)
-            return;
-        if (!Matches(asset, incoming))
+        if (incoming.To != address || !incoming.TransactionSuccessful)
             return;
 
-        var transaction = operation.Transaction;
-        if (transaction is null)
-            return;
-        var (memo, problem) = ReadMemo(transaction.MemoType, transaction.MemoValue);
+        var (memo, problem) = ReadMemo(incoming.MemoType, incoming.Memo);
         if (problem != null)
         {
             LogUnmatched(asset, address, incoming, problem);
@@ -288,24 +276,23 @@ public class StellarListener(
         }
 
         var handler = handlers[pmi];
-        var amount = decimal.Parse(incoming.Amount, NumberStyles.Number, CultureInfo.InvariantCulture);
         var details = new StellarPaymentData
         {
-            TransactionHash = operation.TransactionHash,
+            TransactionHash = incoming.TransactionHash,
             From = incoming.From,
             PaidWith = incoming.PaidWith ?? ""
         };
         var paymentData = new PaymentData
         {
-            Id = operation.Id.ToString(CultureInfo.InvariantCulture),
+            Id = incoming.Id,
             Status = PaymentStatus.Settled,
-            Amount = amount,
-            Created = operation.CreatedAt,
+            Amount = incoming.Amount,
+            Created = incoming.CreatedAt,
             Currency = asset.Code,
             InvoiceDataId = invoice.Id
         }.Set(invoice, handler, details);
 
-        var entity = await paymentService.AddPayment(paymentData, [operation.TransactionHash]);
+        var entity = await paymentService.AddPayment(paymentData, [incoming.TransactionHash]);
         if (entity is null)
         {
             // BTCPay answers null for a duplicate, but also when the database refused the write for
@@ -318,25 +305,12 @@ public class StellarListener(
 
         if (incoming.PaidWith is null)
             logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} in transaction {TransactionHash}",
-                invoice.Id, amount, asset.Code, operation.TransactionHash);
+                invoice.Id, incoming.Amount, asset.Code, incoming.TransactionHash);
         else
             logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency} (customer paid {PaidWith}) in transaction {TransactionHash}",
-                invoice.Id, amount, asset.Code, incoming.PaidWith, operation.TransactionHash);
+                invoice.Id, incoming.Amount, asset.Code, incoming.PaidWith, incoming.TransactionHash);
         eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = entity });
     }
-
-    private static IncomingPayment ToIncoming(OperationResponse record) => record switch
-    {
-        PaymentOperationResponse p => new IncomingPayment(p, p.From, p.To,
-            p.AssetType, p.AssetCode, p.AssetIssuer, p.Amount, null),
-        PathPaymentStrictReceiveOperationResponse r => new IncomingPayment(r, r.From, r.To,
-            r.AssetType, r.AssetCode, r.AssetIssuer, r.Amount,
-            $"{r.SourceAmount} {AssetLabel(r.SourceAssetType, r.SourceAssetCode)}"),
-        PathPaymentStrictSendOperationResponse s => new IncomingPayment(s, s.From, s.To,
-            s.AssetType, s.AssetCode, s.AssetIssuer, s.Amount,
-            $"{s.SourceAmount} {AssetLabel(s.SourceAssetType, s.SourceAssetCode)}"),
-        _ => null
-    };
 
     // The memo to match on, or the reason why this payment cannot be matched to an invoice.
     internal static (string Memo, string Problem) ReadMemo(string memoType, string memoValue)
@@ -355,12 +329,9 @@ public class StellarListener(
     internal static string AssetLabel(string assetType, string assetCode) =>
         assetType == "native" ? "XLM" : assetCode;
 
-    private static bool Matches(StellarAsset asset, IncomingPayment payment) =>
-        asset.Matches(payment.AssetType, payment.AssetCode, payment.AssetIssuer);
-
     private void LogUnmatched(StellarAsset asset, string address, IncomingPayment payment, string reason)
     {
         logger.LogWarning("Tillstone: payment of {Amount} {Currency} to {Address} in transaction {TransactionHash} was not matched to an invoice ({Reason})",
-            payment.Amount, asset.Code, address, payment.Operation.TransactionHash, reason);
+            payment.Amount, asset.Code, address, payment.TransactionHash, reason);
     }
 }
