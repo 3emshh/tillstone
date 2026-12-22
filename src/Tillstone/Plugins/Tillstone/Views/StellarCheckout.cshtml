@@ -28,7 +28,7 @@
                     <button type="button" class="btn btn-sm btn-secondary flex-shrink-0 text-nowrap" :data-clipboard="model.stellarMemo" aria-label="Copy memo">Copy</button>
                 </div>
             </div>
-            <div class="mb-0">
+            <div v-if="!model.isUnsetTopUp" class="mb-0">
                 <div class="text-muted small mb-1">Amount</div>
                 <div class="d-flex align-items-center gap-2">
                     <code class="text-break flex-grow-1" v-text="`${model.due} ${model.paymentMethodCurrency}`" id="TillstoneAmount"></code>
@@ -39,12 +39,12 @@
         <div class="alert alert-warning small mt-3 mb-0" role="note">
             Always include the memo. Without it, the payment cannot be matched to this invoice.
         </div>
-        <div v-if="walletAvailable" class="mt-3">
+        <div v-if="walletAvailable && !model.isUnsetTopUp" class="mt-3">
             <button type="button" class="btn btn-primary rounded-pill w-100" id="TillstonePayWithWallet" :disabled="walletBusy" v-on:click="payWithWallet" v-text="walletBusy ? 'Waiting for your wallet...' : 'Pay with Varial'"></button>
             <p v-if="model.paymentMethodId === 'USDC-STELLAR'" class="small text-center text-muted mt-2 mb-0" id="TillstoneUsdcHint" v-text="`No USDC? Varial can pay with XLM, and the store still receives exactly ${model.due} USDC.`"></p>
             <p v-if="walletMessage" class="small text-center mt-2 mb-0" :class="walletError ? 'text-danger' : 'text-muted'" v-text="walletMessage" id="TillstoneWalletMessage"></p>
         </div>
-        <a v-if="model.invoiceBitcoinUrl" class="btn rounded-pill w-100" :class="walletAvailable ? 'btn-secondary mt-2' : 'btn-primary mt-3'" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">Open in wallet</a>
+        <a v-if="model.invoiceBitcoinUrl" class="btn rounded-pill w-100" :class="walletAvailable && !model.isUnsetTopUp ? 'btn-secondary mt-2' : 'btn-primary mt-3'" :href="model.invoiceBitcoinUrl" id="TillstoneOpenWallet">Open in wallet</a>
     </div>
 </template>
 

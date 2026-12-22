@@ -1,6 +1,7 @@
 using System.Globalization;
 using Tillstone.Payments;
 using Tillstone.Services;
+using BTCPayServer.Client.Models;
 using StellarDotnetSdk.Accounts;
 using StellarDotnetSdk.Assets;
 using StellarDotnetSdk.Memos;
@@ -125,6 +126,22 @@ public class PaymentLinkTests
         Assert.Equal(
             $"web+stellar:pay?destination={Destination}&amount=10&memo=519431945115436934&memo_type=MEMO_TEXT",
             StellarPaymentLinkExtension.BuildLink(StellarNetwork.Mainnet, StellarNetwork.Mainnet.Xlm, Destination, 10m, "519431945115436934"));
+    }
+
+    [Theory]
+    [InlineData(InvoiceType.TopUp, 0, "")]
+    [InlineData(InvoiceType.Standard, 12, "&amount=12")]
+    public void AnInvoiceWithoutAFixedAmountGetsALinkWithoutAnAmount(InvoiceType type, int price, string amount)
+    {
+        var network = StellarNetwork.Mainnet;
+        var invoice = new BTCPayServer.Services.Invoices.InvoiceEntity { Type = type, Currency = "XLM", Price = price };
+        var prompt = new BTCPayServer.Services.Invoices.PaymentPrompt
+        {
+            ParentEntity = invoice, PaymentMethodId = network.Xlm.PaymentMethodId, Currency = "XLM", Divisibility = 7, Destination = Destination
+        };
+        invoice.UpdateTotals();
+        Assert.Equal($"web+stellar:pay?destination={Destination}{amount}",
+            new StellarPaymentLinkExtension(network, network.Xlm).GetPaymentLink(prompt, null!));
     }
 
     [Fact]

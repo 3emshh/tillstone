@@ -18,6 +18,11 @@
     <ProjectReference Include="..\..\submodules\btcpayserver\BTCPayServer.Tests\BTCPayServer.Tests.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.18.2" />
+    <None Include="..\..\src\Tillstone\Plugins\Tillstone\Views\StellarCheckout.cshtml" Link="StellarCheckout.cshtml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- This will make sure that referencing BTCPayServer doesn't put any artifact in the published directory -->
   <ItemDefinitionGroup>
       <ProjectReference>

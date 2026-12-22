@@ -16,12 +16,16 @@ public class StellarPaymentLinkExtension(StellarNetwork network, StellarAsset as
         if (string.IsNullOrEmpty(prompt.Destination))
             return "";
         var memo = prompt.Details?.Value<string>("memo") ?? "";
-        return BuildLink(network, asset, prompt.Destination, prompt.Calculate().Due, memo);
+        // The customer chooses the amount of a top-up invoice. SEP-0007 then wants no amount in the link.
+        decimal? amount = prompt.ParentEntity.IsUnsetTopUp() ? null : prompt.Calculate().Due;
+        return BuildLink(network, asset, prompt.Destination, amount, memo);
     }
 
-    internal static string BuildLink(StellarNetwork network, StellarAsset stellarAsset, string destination, decimal amount, string memo)
+    internal static string BuildLink(StellarNetwork network, StellarAsset stellarAsset, string destination, decimal? amount, string memo)
     {
-        var link = $"web+stellar:pay?destination={destination}&amount={amount.ToString("0.#######", CultureInfo.InvariantCulture)}";
+        var link = $"web+stellar:pay?destination={destination}";
+        if (amount != null)
+            link += $"&amount={amount.Value.ToString("0.#######", CultureInfo.InvariantCulture)}";
         if (!string.IsNullOrEmpty(stellarAsset.Issuer))
             link += $"&asset_code={Uri.EscapeDataString(stellarAsset.Code)}&asset_issuer={stellarAsset.Issuer}";
         if (!string.IsNullOrEmpty(memo))
