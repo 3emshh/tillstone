@@ -25,32 +25,6 @@
     </ProjectReference>
   </ItemDefinitionGroup>
 
-
-  <!-- For EF migration tooling, uncomment this and match the host's EF Core and Roslyn versions.
-  Align the workspace packages with the host's Roslyn version to avoid restore conflicts.
-  EF Core and Npgsql runtime APIs are inherited from BTCPay Server; do not pin them
-  independently unless your plugin has a specific requirement. -->
-  <!--
-  <ItemGroup Condition="$(Configuration) != 'Release'">
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
-  </ItemGroup>
-  -->
-
-    <!-- If you reference another project, by default, the dlls won't be copied in the published plugin, so you need <Private>true</Private> to force the dependency
-    to be bundled in the published plugin -->
-  <!--
-  <ItemGroup>
-    <ProjectReference Include="..\submodules\some-client\src\Some.Client\Some.Client.csproj">
-      <Private>true</Private>
-    </ProjectReference>
-  </ItemGroup>
-  -->
-
   <ItemGroup>
     <ProjectReference Include="..\..\submodules\btcpayserver\BTCPayServer\BTCPayServer.csproj" />
     <EmbeddedResource Include="Resources\**" />
