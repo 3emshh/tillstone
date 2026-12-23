@@ -13,6 +13,8 @@ public class StellarPaymentData
     public string PaidWith { get; set; } = "";
     // Set when the merchant linked the payment to the invoice, instead of the listener by its memo.
     public bool LinkedByHand { get; set; }
+    // The id of the BTCPay user who linked it. Empty for payments that were linked before this was kept.
+    public string LinkedByUserId { get; set; } = "";
     // Empty for payments that were stored before refunds existed.
     public List<StellarRefund> Refunds { get; set; } = new();
 }

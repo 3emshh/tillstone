@@ -13,6 +13,7 @@ using BTCPayServer.Services.Stores;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Tillstone.Payments;
 using Tillstone.Services;
 
@@ -23,7 +24,7 @@ namespace Tillstone.Controllers;
 [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 [Authorize(Policy = Policies.CanModifyStoreSettings, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 public class UIStellarStoreController(StoreRepository storeRepository, PaymentMethodHandlerDictionary handlers, StellarNetwork network, HorizonClient horizon,
-    IStringLocalizer localizer) : Controller
+    NicolasDorier.RateLimits.IRateLimitService rateLimits, IStringLocalizer localizer, ILogger<UIStellarStoreController> logger) : Controller
 {
     [HttpGet("")]
     public async Task<IActionResult> Settings()
@@ -35,7 +36,12 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             Address = assets.Select(a => a.SavedAddress).FirstOrDefault(a => a != null) ?? "",
             Assets = assets
         };
-        await CheckAccount(vm);
+        if (StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(vm.Address))
+        {
+            vm.AccountCheckSkipped = await IsRateLimited();
+            if (!vm.AccountCheckSkipped)
+                await CheckAccount(vm);
+        }
         return View("StellarSettings", vm);
     }
 
@@ -57,6 +63,14 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             }
             ModelState.AddModelError(nameof(vm.Address), error);
             vm.AccountFound = null;
+            return View("StellarSettings", vm);
+        }
+
+        // Without the check below someone could turn on an asset that the account cannot receive, so nothing is saved.
+        if (await IsRateLimited())
+        {
+            vm.Error = localizer["Too many requests to Stellar in a short time. Wait a minute and try again."];
+            Response.StatusCode = 429;
             return View("StellarSettings", vm);
         }
 
@@ -83,6 +97,10 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
         }
         store.SetStoreBlob(blob);
         await storeRepository.UpdateStore(store);
+        // Whoever changes the address gets the money of new invoices. SavedAddress is still the one from before.
+        foreach (var asset in vm.Assets.Where(a => a.SavedAddress != vm.Address))
+            logger.LogWarning("Tillstone: user {UserId} changed the {Currency} address of store {StoreId} from {OldAddress} to {NewAddress}",
+                User.GetId(), asset.Code, store.Id, asset.SavedAddress ?? "none", vm.Address);
 
         TempData.SetStatusMessageModel(new StatusMessageModel
         {
@@ -114,8 +132,6 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
     // Does the account exist on this Stellar network, and which assets can it hold?
     private async Task CheckAccount(StellarSettingsViewModel vm)
     {
-        if (!StellarDotnetSdk.StrKey.IsValidEd25519PublicKey(vm.Address))
-            return;
         try
         {
             // Not RequestAborted: a merchant who closes the page while saving would then skip this check.
@@ -131,4 +147,8 @@ public class UIStellarStoreController(StoreRepository storeRepository, PaymentMe
             vm.AccountCheckFailed = true;
         }
     }
+
+    // The same limit per user as the refund screen: every check asks Horizon, and the listener shares Horizon's limit.
+    private async Task<bool> IsRateLimited() =>
+        !await rateLimits.Throttle(UIStellarWalletController.RateLimitZone, $"settings-{User.GetId()}", HttpContext.RequestAborted);
 }

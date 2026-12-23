@@ -5,6 +5,7 @@ using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
 using NicolasDorier.RateLimits;
 using StellarDotnetSdk.Accounts;
@@ -65,7 +66,7 @@ public class SpendableTests(ListenerDatabase database)
                 answer["balances"]![0]![field] = JsonNode.Parse(value);
         }));
         var invoices = database.Tester.GetInvoiceRepository();
-        var handlers = new PaymentMethodHandlerDictionary(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+        var handlers = new PaymentMethodHandlerDictionary(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
         var invoice = await database.CreateInvoice(invoices, handlers, KeyPair.Random().AccountId);
         var rateLimits = new ServiceCollection().AddRateLimits().BuildServiceProvider();
         new Plugin().Execute(null!, rateLimits);

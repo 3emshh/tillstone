@@ -166,8 +166,9 @@ public class StellarPaymentLinkService(
     // Records the payment on the invoice, with everything as Horizon reports it now. Returns the status BTCPay gives
     // the invoice, and whether that is a new status.
     public async Task<(StellarLinkProposal Linked, InvoiceState State, bool Changed)> Link(
-        string storeId, StellarAsset asset, string operationId, string invoiceId, Func<string, Task<bool>> mayModifyInvoices, CancellationToken cancellationToken)
+        string storeId, StellarAsset asset, string operationId, string invoiceId, string userId, Func<string, Task<bool>> mayModifyInvoices, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(userId);
         var proposal = await Check(storeId, asset, operationId, invoiceId, mayModifyInvoices, cancellationToken);
         var id = proposal.Target.Invoice.Id;
         InvoiceEntity invoice;
@@ -181,7 +182,7 @@ public class StellarPaymentLinkService(
             StellarRecordResult result;
             try
             {
-                result = await recorder.Record(asset, invoice, proposal.Payment.Received.Payment, linkedByHand: true);
+                result = await recorder.Record(asset, invoice, proposal.Payment.Received.Payment, userId);
             }
             catch (Exception e)
             {
@@ -341,7 +342,7 @@ public class StellarPaymentLinkService(
         var reason = own is null
             ? problem switch
             {
-                null => localizer["The memo matches no invoice of this store."],
+                null or StellarListener.NulInMemo => localizer["The memo matches no invoice of this store."],
                 "no memo" => localizer["No memo."],
                 _ => localizer["The memo has a type that Tillstone does not use ({0}).", received.Payment.MemoType]
             }

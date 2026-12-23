@@ -30,8 +30,8 @@ public class StellarPaymentRecorder(
     EventAggregator eventAggregator,
     ILogger<StellarPaymentRecorder> logger)
 {
-    // Throws when BTCPay did not save the payment.
-    public async Task<StellarRecordResult> Record(StellarAsset asset, InvoiceEntity invoice, IncomingPayment incoming, bool linkedByHand)
+    // LinkedByUserId is the user who linked the payment by hand, or null for the listener. Throws when BTCPay did not save the payment.
+    public async Task<StellarRecordResult> Record(StellarAsset asset, InvoiceEntity invoice, IncomingPayment incoming, string linkedByUserId)
     {
         var pmi = asset.PaymentMethodId;
         var details = new StellarPaymentData
@@ -40,7 +40,8 @@ public class StellarPaymentRecorder(
             From = incoming.From,
             FromMuxed = incoming.FromMuxed ?? "",
             PaidWith = incoming.PaidWith ?? "",
-            LinkedByHand = linkedByHand
+            LinkedByHand = linkedByUserId != null,
+            LinkedByUserId = linkedByUserId ?? ""
         };
         var paymentData = new PaymentData
         {
@@ -74,7 +75,7 @@ public class StellarPaymentRecorder(
 
         logger.LogInformation("Tillstone: invoice {InvoiceId} received {Amount} {Currency}{PaidWith} in transaction {TransactionHash}{LinkedByHand}",
             invoice.Id, incoming.Amount, asset.Code, incoming.PaidWith is null ? "" : $" (customer paid {incoming.PaidWith})",
-            incoming.TransactionHash, linkedByHand ? ", linked by hand" : "");
+            incoming.TransactionHash, linkedByUserId is null ? "" : $", linked by hand by user {linkedByUserId}");
         eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = entity });
         return StellarRecordResult.Recorded;
     }

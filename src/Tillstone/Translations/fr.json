@@ -45,6 +45,7 @@
   "This account exists on Stellar {0}.": "Ce compte existe sur Stellar {0}.",
   "This account was not found on Stellar {0}. It has to exist (be funded) before it can receive payments.": "Ce compte est introuvable sur Stellar {0}. Il doit exister (contenir des XLM) avant de pouvoir recevoir des paiements.",
   "Could not reach Stellar {0} to check this account. Try again later.": "Impossible de joindre Stellar {0} pour vérifier ce compte. Réessayez plus tard.",
+  "This account was not checked: too many requests to Stellar in a short time. Wait a minute and reload this page.": "Ce compte n'a pas été vérifié : trop de requêtes vers Stellar en peu de temps. Attendez une minute et rechargez cette page.",
   "Accept {0}": "Accepter {0}",
   "This account can receive {0}.": "Ce compte peut recevoir {0}.",
   "This account cannot receive {0} yet. Add a trustline in your wallet for asset {0}, issuer {1}.": "Ce compte ne peut pas encore recevoir {0}. Ajoutez dans votre wallet une trustline (l'autorisation de recevoir cet actif) pour {0}, émetteur {1}.",

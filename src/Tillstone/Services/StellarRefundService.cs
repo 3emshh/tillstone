@@ -184,6 +184,7 @@ public class StellarRefundService(
             Amount = amount,
             Currency = asset.Code,
             Address = address,
+            From = request.From,
             Receives = converted,
             CreatedAt = createdAt,
             ValidUntil = validUntil
@@ -194,7 +195,7 @@ public class StellarRefundService(
     }
 
     // Sends a transaction that Build made for this payment and that the merchant's wallet signed.
-    public async Task<(StellarRefundStatus Status, string Message)> Submit(StellarRefundTarget target, string xdr)
+    public async Task<(StellarRefundStatus Status, string Message)> Submit(StellarRefundTarget target, string xdr, string userId)
     {
         if (await Find(target) is null)
             throw NotFound();
@@ -212,7 +213,7 @@ public class StellarRefundService(
         if (!cache.TryGetValue(new CacheKey(hash), out BuiltRefund built) || built.Target != target)
             throw new StellarRefundException(localizer["This is not the refund that was prepared for this payment, or it took longer than 5 minutes to sign. Nothing was sent. Prepare the refund again."]);
 
-        await SavePending(target, built.Refund);
+        await SavePending(target, built.Refund, userId);
 
         SubmitTransactionResponse response = null;
         try
@@ -244,7 +245,7 @@ public class StellarRefundService(
     private string HashOf(Transaction transaction) =>
         Convert.ToHexStringLower(transaction.Hash(new StellarDotnetSdk.Network(network.Passphrase)));
 
-    private async Task SavePending(StellarRefundTarget target, StellarRefund refund)
+    private async Task SavePending(StellarRefundTarget target, StellarRefund refund, string userId)
     {
         await changes.WaitAsync();
         try
@@ -254,6 +255,7 @@ public class StellarRefundService(
                 throw new StellarRefundException(localizer["This refund was already sent. Reload the page to see its status."]);
             if (refund.Amount > payment.Refundable)
                 throw new StellarRefundException(localizer["At most {0} of this payment can still be refunded. Nothing was sent.", $"{StellarTransactions.Format(payment.Refundable)} {refund.Currency}"]);
+            refund.UserId = userId;
             payment.Details.Refunds.Add(refund);
             await Save(payment);
         }
@@ -274,8 +276,8 @@ public class StellarRefundService(
             {
                 refund.Status = status;
                 await Save(payment);
-                logger.LogInformation("Tillstone: refund of {Amount} {Currency} for invoice {InvoiceId} in transaction {TransactionHash}: {Status}",
-                    refund.Amount, refund.Currency, target.InvoiceId, hash, status);
+                logger.LogInformation("Tillstone: refund of {Amount} {Currency} for invoice {InvoiceId} in transaction {TransactionHash}: {Status}, sent by user {UserId}",
+                    refund.Amount, refund.Currency, target.InvoiceId, hash, status, string.IsNullOrEmpty(refund.UserId) ? "unknown" : refund.UserId);
             }
             return payment;
         }

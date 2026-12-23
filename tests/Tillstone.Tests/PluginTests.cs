@@ -257,6 +257,7 @@ public class ListenerTests
     [InlineData("none", null, null, "no memo")]
     [InlineData("text", "", null, "no memo")]
     [InlineData("hash", "abc", null, "memo type hash")]
+    [InlineData("text", "12\03", null, "memo with a NUL character")]
     public void ReadsTextAndIdMemosAndExplainsTheRest(string memoType, string? memoValue, string? memo, string? problem)
     {
         var result = StellarListener.ReadMemo(memoType, memoValue);

@@ -45,6 +45,7 @@
   "This account exists on Stellar {0}.": "Dit account bestaat op Stellar {0}.",
   "This account was not found on Stellar {0}. It has to exist (be funded) before it can receive payments.": "Dit account is niet gevonden op Stellar {0}. Het moet eerst bestaan (er moet XLM op staan) voordat het betalingen kan ontvangen.",
   "Could not reach Stellar {0} to check this account. Try again later.": "Stellar {0} was niet bereikbaar om dit account te controleren. Probeer het later opnieuw.",
+  "This account was not checked: too many requests to Stellar in a short time. Wait a minute and reload this page.": "Dit account is niet gecontroleerd: te veel aanvragen bij Stellar in korte tijd. Wacht een minuut en laad deze pagina opnieuw.",
   "Accept {0}": "{0} accepteren",
   "This account can receive {0}.": "Dit account kan {0} ontvangen.",
   "This account cannot receive {0} yet. Add a trustline in your wallet for asset {0}, issuer {1}.": "Dit account kan nog geen {0} ontvangen. Voeg in je wallet een trustline toe (toestemming om deze munt te ontvangen) voor {0}, uitgever {1}.",

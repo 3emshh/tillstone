@@ -103,9 +103,10 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
     private static readonly StellarAsset Usdc = StellarNetwork.Mainnet.Usdc;
 
     private readonly FakeHorizon horizon = new();
-    private readonly ListLogger logger = new();
+    private readonly ListLogger<StellarListener> logger = new();
+    private readonly TestClock clock = new();
     private readonly List<string> received = new();
-    private readonly PaymentMethodHandlerDictionary handlers = new([new StellarPaymentMethodHandler(Xlm), new StellarPaymentMethodHandler(Usdc)]);
+    private readonly PaymentMethodHandlerDictionary handlers = new([new StellarPaymentMethodHandler(Xlm, NullLogger<StellarPaymentMethodHandler>.Instance), new StellarPaymentMethodHandler(Usdc, NullLogger<StellarPaymentMethodHandler>.Instance)]);
     private EventAggregator events = null!;
     private InvoiceRepository invoices = null!;
     private StellarListener listener = null!;
@@ -307,6 +308,23 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
     }
 
     // Anyone can send a memo with a line break and text that looks like another log line.
+    // Horizon removes this character from a memo, but Tillstone does not count on it.
+    [Fact]
+    public async Task AMemoWithANulCharacterDoesNotBlockTheNextPayment()
+    {
+        var address = horizon.CreateAccount();
+        var invoice = await CreateInvoice(address);
+        horizon.Add(address,
+            HorizonRecords.Payment(Ledger, address, "1.0000000", Memo(invoice) + "\0"),
+            HorizonRecords.Payment(Ledger + 1, address, "10.0000000", Memo(invoice)));
+
+        await Poll();
+
+        Assert.Equal([HorizonRecords.Id(Ledger + 1)], await PaymentIds(invoice));
+        Assert.EndsWith("was not matched to an invoice (memo with a NUL character)", Assert.Single(logger.Of(LogLevel.Warning)));
+        Assert.Empty(logger.Of(LogLevel.Error));
+    }
+
     [Fact]
     public async Task LogsAMemoWithoutControlCharacters()
     {
@@ -437,7 +455,7 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
         listener = CreateListener();
         await Poll();
 
-        Assert.Contains($"cursor={HorizonRecords.Id(Ledger)}", Assert.Single(horizon.Requests));
+        Assert.Contains($"cursor={HorizonRecords.Id(Ledger)}", Assert.Single(PaymentRequests(address)));
         Assert.Equal([HorizonRecords.Id(Ledger), HorizonRecords.Id(Ledger + 1)], await PaymentIds(invoice));
     }
 
@@ -716,6 +734,108 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
         Assert.Equal(3, (await SavedState()).Cursors.Count);
     }
 
+    private const string RecentAgain = "Tillstone: Horizon's latest ledger is recent again";
+
+    private static string Behind(int minutes) =>
+        $"Tillstone: Horizon's latest ledger is {minutes} minutes old, so Horizon is behind or the clock of this server is wrong. New payments can be missing until this is over";
+
+    // An address that was read before, so only the check on the latest ledger asks for the root page.
+    private async Task<string> AddKnownAddress()
+    {
+        var address = horizon.CreateAccount();
+        var state = await SavedState();
+        state.Cursors[address] = HorizonRecords.Id(Ledger - 1);
+        await CreateSettings().UpdateSetting(state, StateKey);
+        listener = CreateListener();
+        return address;
+    }
+
+    [Fact]
+    public async Task WarnsEveryTenMinutesWhileHorizonIsBehind()
+    {
+        await AddKnownAddress();
+        var latestLedger = clock.Now;
+        horizon.LatestLedgerClosedAt = () => latestLedger;
+
+        async Task<string[]> LinesAfter(TimeSpan time)
+        {
+            clock.Now += time;
+            var (warnings, others) = (logger.Of(LogLevel.Warning).Count(), logger.Of(LogLevel.Information).Count());
+            await Poll();
+            return [.. logger.Of(LogLevel.Warning).Skip(warnings), .. logger.Of(LogLevel.Information).Skip(others)];
+        }
+
+        Assert.Empty(await LinesAfter(TimeSpan.FromMinutes(2)));
+        Assert.Equal([Behind(3)], await LinesAfter(TimeSpan.FromMinutes(1)));
+        for (var minute = 4; minute < 13; minute++)
+            Assert.Empty(await LinesAfter(TimeSpan.FromMinutes(1)));
+        Assert.Equal([Behind(13)], await LinesAfter(TimeSpan.FromMinutes(1)));
+        Assert.Empty(await LinesAfter(TimeSpan.FromMinutes(1)));
+
+        horizon.LatestLedgerClosedAt = () => clock.Now.AddSeconds(-5);
+        Assert.Equal([RecentAgain], await LinesAfter(TimeSpan.FromMinutes(1)));
+        Assert.Empty(await LinesAfter(TimeSpan.FromMinutes(1)));
+
+        // Behind again within 10 minutes of the last warning.
+        latestLedger = clock.Now;
+        horizon.LatestLedgerClosedAt = () => latestLedger;
+        Assert.Equal([Behind(3)], await LinesAfter(TimeSpan.FromMinutes(3)));
+    }
+
+    [Fact]
+    public async Task ChecksTheLatestLedgerAtMostOnceAMinuteAndCountsTheRequest()
+    {
+        for (var i = 0; i < 3; i++)
+            await AddKnownAddress();
+
+        Assert.Equal(TimeSpan.FromSeconds(6), await Poll());
+        Assert.Equal(4, horizon.Requests.Count);
+        clock.Now += TimeSpan.FromSeconds(59);
+        Assert.Equal(TimeSpan.FromSeconds(5), await Poll());
+        Assert.Single(horizon.Requests, r => r == "/");
+        clock.Now += TimeSpan.FromSeconds(1);
+        await Poll();
+        Assert.Equal(2, horizon.Requests.Count(r => r == "/"));
+    }
+
+    [Fact]
+    public async Task DoesNotCheckTheLatestLedgerWithoutAnAddressToRead()
+    {
+        await Poll();
+
+        Assert.Empty(horizon.Requests);
+    }
+
+    [Theory]
+    [InlineData("404")]
+    [InlineData("429")]
+    [InlineData("500")]
+    [InlineData("timeout")]
+    [InlineData("no JSON")]
+    public async Task ReadsPaymentsWhenTheLatestLedgerCannotBeChecked(string answer)
+    {
+        var address = await AddKnownAddress();
+        var invoice = await CreateInvoice(address);
+        horizon.Intercept = uri => uri.AbsolutePath != "/" ? null : answer switch
+        {
+            "timeout" => throw new TaskCanceledException("The request timed out"),
+            "no JSON" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>") },
+            _ => FakeHorizon.Status((HttpStatusCode)int.Parse(answer))
+        };
+
+        for (var round = 0; round < 2; round++)
+        {
+            horizon.Add(address, HorizonRecords.Payment(Ledger + round, address, "5.0000000", Memo(invoice)));
+            Assert.Equal(TimeSpan.FromSeconds(5), await Poll());
+            Assert.Equal(round + 1, (await PaymentIds(invoice)).Count());
+            clock.Now += TimeSpan.FromMinutes(1);
+        }
+
+        Assert.Equal(2, horizon.Requests.Count(r => r == "/"));
+        Assert.Empty(logger.Of(LogLevel.Warning));
+        Assert.Empty(logger.Of(LogLevel.Error));
+    }
+
     // BTCPay can stop after a payment is saved and before the invoice is updated. The invoice is then
     // only updated when something asks for it.
     [Theory]
@@ -815,7 +935,14 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
         return new StellarListener(settings ?? CreateSettings(), invoices,
             new StellarPaymentRecorder(invoices, new PaymentService(events, database.Tester.CreateContextFactory(), handlers, invoices),
                 handlers, events, NullLogger<StellarPaymentRecorder>.Instance), network,
-            new HorizonClient(http, network.HorizonUrl), new StellarDotnetSdk.Server(network.HorizonUrl, http), logger);
+            new HorizonClient(http, network.HorizonUrl), new StellarDotnetSdk.Server(network.HorizonUrl, http), logger) { Clock = clock };
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow.TruncateMilliSeconds();
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private SettingsRepository CreateSettings() =>
@@ -869,22 +996,5 @@ public sealed class StellarListenerTests(ListenerDatabase database) : IAsyncLife
 
         public Task<T> WaitSettingsChanged<T>(CancellationToken cancellationToken = default) where T : class =>
             settings.WaitSettingsChanged<T>(cancellationToken);
-    }
-
-    private sealed class ListLogger : ILogger<StellarListener>
-    {
-        private readonly List<(LogLevel Level, string Message)> lines = new();
-
-        public IEnumerable<string> Of(LogLevel level) => lines.Where(l => l.Level == level).Select(l => l.Message);
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            lines.Add((logLevel, formatter(state, exception)));
-            TestContext.Current.TestOutputHelper?.WriteLine($"{logLevel}: {formatter(state, exception)} {exception}");
-        }
     }
 }

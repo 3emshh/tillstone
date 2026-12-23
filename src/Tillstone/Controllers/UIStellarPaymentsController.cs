@@ -114,7 +114,7 @@ public class UIStellarPaymentsController(StellarPaymentLinkService links, Nicola
                 (vm.Payment, vm.Target) = await links.Check(storeId, asset, operationId, invoiceId, MayModifyInvoices, cancellationToken);
                 return View("StellarLinkPayment", vm);
             }
-            var (linked, state, changed) = await links.Link(storeId, asset, operationId, invoiceId, MayModifyInvoices, cancellationToken);
+            var (linked, state, changed) = await links.Link(storeId, asset, operationId, invoiceId, User.GetId(), MayModifyInvoices, cancellationToken);
             return ToInvoice(storeId, linked.Target.Invoice.Id, state.Status == InvoiceStatus.Settled ? StatusMessageModel.StatusSeverity.Success : StatusMessageModel.StatusSeverity.Warning,
                 Describe(asset, linked.Payment.Received.Payment.Amount, state, changed));
         }

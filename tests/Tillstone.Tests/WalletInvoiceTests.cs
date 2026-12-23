@@ -23,7 +23,7 @@ public class WalletInvoiceTests(ListenerDatabase database) : IAsyncLifetime
 
     private readonly FakeRefundHorizon horizon = new();
     private readonly KeyPair customer = KeyPair.Random();
-    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
     private InvoiceRepository invoices = null!;
     private InvoiceEntity invoice = null!;
     private UIStellarWalletController controller = null!;
@@ -89,7 +89,7 @@ public class WalletInvoiceTests(ListenerDatabase database) : IAsyncLifetime
         var recorder = new StellarPaymentRecorder(invoices, new PaymentService(events, database.Tester.CreateContextFactory(), handlers, invoices),
             handlers, events, NullLogger<StellarPaymentRecorder>.Instance);
         await recorder.Record(Network.Xlm, invoice, new IncomingPayment(HorizonRecords.Id(66_000_000), "ab", true, DateTimeOffset.UtcNow,
-            customer.AccountId, invoice.GetPaymentPrompt(Network.Xlm.PaymentMethodId)!.Destination, "native", null!, null!, 10m, "text", "1", null!, null!), linkedByHand: false);
+            customer.AccountId, invoice.GetPaymentPrompt(Network.Xlm.PaymentMethodId)!.Destination, "native", null!, null!, 10m, "text", "1", null!, null!), linkedByUserId: null);
         Assert.Equal(InvoiceStatus.New, (await invoices.GetInvoice(invoice.Id)).Status);
 
         var (status, answer) = await Build();

@@ -24,6 +24,7 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using StellarDotnetSdk.Accounts;
@@ -48,7 +49,8 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     private static readonly string Id = HorizonRecords.Id(Ledger);
 
     private readonly FakeHorizon horizon = new();
-    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+    private readonly ListLogger<StellarPaymentRecorder> recorderLog = new();
+    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
     private readonly DateTimeOffset paidAt = DateTimeOffset.UtcNow;
     private NicolasDorier.RateLimits.IRateLimitService rateLimits = null!;
     private EventAggregator events = null!;
@@ -322,24 +324,28 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
     [Theory]
     [InlineData(null)]
     [InlineData("123")]
+    [InlineData("12\03")] // Postgres refuses this character
     public async Task LinksAPaymentWithoutOrWithAWrongMemo(string? memo)
     {
         var invoice = await CreateInvoice();
         horizon.Add(address, Payment(Ledger, "10.0000000", memo));
 
+        Assert.Equal(memo is null ? "No memo." : "The memo matches no invoice of this store.", Assert.Single((await GetPage()).Payments).Reason.Value);
         var vm = await Confirm(Id, invoice.Id);
         Assert.Equal((invoice.Id, 10m, 10m), (vm.Target.Invoice.Id, vm.Target.Due, vm.Payment.Received.Payment.Amount));
         Assert.Empty(await PaymentsOf(invoice)); // nothing happens before the confirmation
 
         AssertLinked(invoice, StatusMessageModel.StatusSeverity.Success,
-            "10 XLM is now linked to this invoice. BTCPay Server changed the status of the invoice to Settled.", await Post(Id, invoice.Id));
+            "10 XLM is now linked to this invoice. BTCPay Server changed the status of the invoice to Settled.", await Post(Id, invoice.Id, user: "the user"));
 
         Assert.Equal("Settled", await StateOf(invoice));
         var payment = Assert.Single(await PaymentsOf(invoice));
         Assert.Equal((Id, Xlm.PaymentMethodId, 10m, "XLM", PaymentStatus.Settled, Truncated(paidAt), address),
             (payment.Id, payment.PaymentMethodId, payment.Value, payment.Currency, payment.Status, payment.ReceivedTime, payment.Destination));
         var details = Details(payment);
-        Assert.Equal((HorizonRecords.Hash(Ledger), HorizonRecords.Customer, true), (details.TransactionHash, details.From, details.LinkedByHand));
+        Assert.Equal((HorizonRecords.Hash(Ledger), HorizonRecords.Customer, true, "the user"), (details.TransactionHash, details.From, details.LinkedByHand, details.LinkedByUserId));
+        Assert.Equal($"Tillstone: invoice {invoice.Id} received 10.0000000 XLM in transaction {HorizonRecords.Hash(Ledger)}, linked by hand by user the user",
+            Assert.Single(recorderLog.Of(LogLevel.Information)));
     }
 
     [Fact]
@@ -350,7 +356,9 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
 
         await CreateListener().PollOnce(Cancellation);
 
-        Assert.False(Details(Assert.Single(await PaymentsOf(invoice))).LinkedByHand);
+        var details = Details(Assert.Single(await PaymentsOf(invoice)));
+        Assert.Equal((false, ""), (details.LinkedByHand, details.LinkedByUserId));
+        Assert.EndsWith($"in transaction {HorizonRecords.Hash(Ledger)}", Assert.Single(recorderLog.Of(LogLevel.Information)));
     }
 
     [Fact]
@@ -907,7 +915,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         await CreateOtherStore("XLM");
         using var page = new CancellationTokenSource();
 
-        var (_, state, changed) = await CreateService().Link(store.Id, Xlm, Id, invoice.Id, _ =>
+        var (_, state, changed) = await CreateService().Link(store.Id, Xlm, Id, invoice.Id, "user", _ =>
         {
             page.Cancel();
             return Task.FromResult(true);
@@ -995,7 +1003,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
         });
         var transaction = Transaction.FromEnvelopeXdr(proposal.Xdr);
         transaction.Sign(merchant, StellarDotnetSdk.Network.Test());
-        Assert.Equal(StellarRefundStatus.Completed, (await refunds.Submit(target, transaction.ToEnvelopeXdrBase64())).Status);
+        Assert.Equal(StellarRefundStatus.Completed, (await refunds.Submit(target, transaction.ToEnvelopeXdrBase64(), "user")).Status);
         return proposal.Sends;
     }
 
@@ -1087,7 +1095,7 @@ public sealed class LinkByHandTests(ListenerDatabase database) : IAsyncLifetime
 
     private PaymentService CreatePaymentService() => new(events, database.Tester.CreateContextFactory(), handlers, invoices);
 
-    private StellarPaymentRecorder CreateRecorder() => new(invoices, CreatePaymentService(), handlers, events, NullLogger<StellarPaymentRecorder>.Instance);
+    private StellarPaymentRecorder CreateRecorder() => new(invoices, CreatePaymentService(), handlers, events, recorderLog);
 
     private StellarPaymentLinkService CreateService(double statusTimeout = 3) =>
         new(invoices, handlers, CreateRecorder(), Network, new HorizonClient(new HttpClient(horizon), Network.HorizonUrl), NullStringLocalizer.Instance, NullLogger<StellarPaymentLinkService>.Instance)

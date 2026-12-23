@@ -87,7 +87,7 @@ public class UIStellarRefundController(StellarRefundService refunds, Transaction
             return StatusCode(429, new { error = UIStellarWalletController.TooManyAttempts(localizer).Value });
         try
         {
-            var (status, message) = await refunds.Submit(target, request?.Xdr);
+            var (status, message) = await refunds.Submit(target, request?.Xdr, User.GetId());
             // The page reloads after this and shows the message above the list of refunds.
             TempData.SetStatusMessageModel(new StatusMessageModel
             {

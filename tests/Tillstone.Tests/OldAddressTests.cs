@@ -18,7 +18,7 @@ public sealed class OldAddressTests(ListenerDatabase database) : IAsyncLifetime
     private static readonly StellarNetwork Network = StellarNetwork.Mainnet;
 
     private readonly FakeHorizon horizon = new();
-    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+    private readonly PaymentMethodHandlerDictionary handlers = new(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
     private readonly List<string> old = [];
     private InvoiceRepository invoices = null!;
     private SettingsRepository settings = null!;

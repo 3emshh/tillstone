@@ -62,8 +62,9 @@ A background listener polls Horizon, every 5 seconds on a small server. It match
 - A new address is saved before the first request to Horizon, so it is not forgotten when Horizon is down. Its first read starts at a ledger that closed at least 5 minutes before its oldest open invoice, or at the oldest ledger Horizon still has.
 - It reads each Horizon record on its own. A payment record it cannot read is logged once with its transaction hash and skipped, so the payments after it are still recorded.
 - If one store address cannot be read (for example an account that is not funded yet), it logs a warning once and keeps handling every other address.
-- An XLM, USDC or EURC payment that reaches the store address but matches no invoice is written to the server log as a warning. This covers plain payments and path payments. Other assets, account merges and payments made by a contract are skipped without a log line.
+- An XLM, USDC or EURC payment that reaches the store address but matches no invoice is written to the server log as a warning. This covers plain payments and path payments. Other assets, account merges and payments made by a contract are skipped without a log line. A memo with a NUL character counts as a memo without an invoice, because the database refuses that character.
 - If BTCPay cannot save a payment, for example because the database refuses the write, the listener stops before that payment and tries again on the next poll. It only skips a payment that is really recorded, also when a merchant linked it to another invoice than its memo says.
+- At most once a minute it compares the time of Horizon's latest ledger with the clock of the server. When that ledger is more than 2 minutes old, it writes a warning to the log, again every 10 minutes while it lasts, and a line when it is over. Horizon is then behind, or the clock of the server is wrong. If this check fails, it is skipped without a log line and the listener goes on reading payments.
 - Stellar testnet is reset now and then. The listener checks for that once an hour and then reads each address from the start, because Horizon gives an empty page instead of an error for an old cursor.
 
 ## Many stores on one server
@@ -74,6 +75,7 @@ Horizon allows 3600 requests per hour per IP address by default, so the listener
 - Each round it also reads at least one older address, for late payments. It reads more of them as long as the round has made fewer than three requests.
 - An address with more than 200 new operations is read in pages, up to 5 per round.
 - A round takes 5 seconds for up to three requests and gets longer after that: 1.5 seconds for each request.
+- The check on Horizon's latest ledger is one of the requests of a round, unless the round already asked for it.
 - If Horizon answers 429, the listener waits as long as Horizon asks, up to 2 minutes.
 
 An address the listener already knows usually needs one request. With 50 stores that have an open invoice at the same time, each on its own address, a round takes about 75 seconds.
@@ -95,10 +97,12 @@ With more than about 100 stores that have an open invoice at the same moment, yo
 - The screen checks that the account exists on the Stellar network in use and whether it has a trustline for USDC and for EURC. It refuses anything that looks like a secret key.
 - It only turns USDC or EURC on when the store account has a trustline for that asset from Circle. Without it Stellar refuses every payment in that asset to the account. The check is skipped when Horizon cannot be reached, and BTCPay's API does not do it.
 - If the assets were given different addresses through BTCPay's API, the screen shows that and only replaces them after a confirmation.
+- Opening and saving ask Horizon at most 10 times at once per user, followed by one every 6 seconds, like the refund page. Above that the screen still opens, but it says that the account was not checked. Saving is refused with status 429 and changes nothing, so the check for a trustline cannot be avoided that way.
+- When an address changes, Tillstone writes a warning to the server log for each asset, with the store, the id of the user, the old address and the new address. BTCPay's API saves an address without this screen. Tillstone then writes a line that the change was asked for, because it does not see whether BTCPay saved it. Removing a payment method through the API leaves no line, and the owner of the store gets no notification.
 
 ## Payments without an invoice
 
-Merchants can see the payments that are on no invoice under Wallets > Payments without an invoice, with the reason, and link one to an invoice by hand. The page suggests unpaid invoices that ask for exactly that amount, and shows the payment and the invoice next to each other before anything is linked. The invoice page marks the payment as "linked by hand".
+Merchants can see the payments that are on no invoice under Wallets > Payments without an invoice, with the reason, and link one to an invoice by hand. The page suggests unpaid invoices that ask for exactly that amount, and shows the payment and the invoice next to each other before anything is linked. The invoice page marks the payment as "linked by hand". Tillstone keeps the BTCPay id of the user who linked it with the payment and writes it to the server log. It keeps no name or email address, and no screen shows the id.
 
 - The page stores nothing. It asks Horizon for the latest 200 payment records of the store address, and 200 older ones with each click on "Older", and leaves out what is in BTCPay's Payments table.
 - Viewing needs the permission to view invoices, linking the permission to modify them. BTCPay hides its Wallets menu from users who may not view wallets, such as the Employee and Guest roles, so they need the link `/stores/<store id>/tillstone/stellar/payments`.
@@ -120,6 +124,7 @@ Two stores can use the same address:
 - If the customer has no trustline for the USDC or EURC, the customer can get XLM instead, as long as Stellar can convert it.
 - BTCPay's own "Issue Refund" button does not send a Stellar refund, and the invoice stays settled after a refund.
 - A refund is saved with its payment before it is sent to Stellar. If the answer gets lost, the refund stays pending and its amount cannot be refunded again until Stellar shows what happened.
+- With each refund Tillstone keeps the BTCPay id of the user who sent it and the public address of the wallet that paid it. The log line of the refund has the id too. No screen shows them, and refunds from before this version do not have them.
 - A refund cannot go back to a contract, so the refund page asks for another address of the customer.
 - A payment can come from a shared account, for example of an exchange. The sender then has an address that starts with M. The refund page leaves the address empty and tells the merchant to ask the customer for the right address and memo. This does not work for payments that were recorded before Tillstone kept that address: there the page still fills in the address of the shared account.
 
@@ -173,6 +178,8 @@ On every push to main, GitHub Actions runs all tests and builds `Tillstone.btcpa
 - Unlinking a payment. A payment that was linked to the wrong invoice stays there.
 - Showing everything that reaches an address. The page with payments that are on no invoice leaves out the XLM that created the account, account merges, claimable balances, and contract calls that Horizon reports as a mint instead of a transfer. It only reads the address in the store's settings now, not an address the store used before.
 - A payment that BTCPay keeps refusing to save. The listener retries it forever, and every later payment to that address waits behind it, also for other stores with the same address.
+- Protection for the former address of a store. When a store moves to a new address, another store on the same server can fill in the old one, link a payment without a memo that arrived there, and get its own invoice settled that way. No money moves, but the first store can no longer record that payment.
+- Protection against paying a refund twice when Horizon's servers disagree. If one server is more than 5 minutes behind another, a refund that did arrive can show as failed. A merchant who then prepares and signs it again pays the customer twice. This was only seen with a simulated Horizon. When a refund shows as failed, look up its transaction before you make a new one.
 - A limit per user. The 3 addresses per round are counted per store, so someone who makes many stores on the same server can still slow the listener down.
 - A setting for your own Horizon server, see [Many stores on one server](#many-stores-on-one-server).
 - Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.

@@ -30,7 +30,7 @@ public class RefundPageTests
     {
         store.Add("1", Network.Xlm, 10m, details);
         var http = new HttpClient(new FakeRefundHorizon());
-        var handlers = new PaymentMethodHandlerDictionary(Network.Assets.Select(a => new StellarPaymentMethodHandler(a)));
+        var handlers = new PaymentMethodHandlerDictionary(Network.Assets.Select(a => new StellarPaymentMethodHandler(a, NullLogger<StellarPaymentMethodHandler>.Instance)));
         var service = new StellarRefundService(store, handlers, Network, new StellarDotnetSdk.Server(Network.HorizonUrl, http), new HorizonClient(http, Network.HorizonUrl),
             new MemoryCache(new MemoryCacheOptions()), NullStringLocalizer.Instance, NullLogger<StellarRefundService>.Instance);
         var controller = new UIStellarRefundController(service, new TransactionLinkProviders([], null!), null!, NullStringLocalizer.Instance);

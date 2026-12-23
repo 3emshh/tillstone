@@ -26,6 +26,11 @@ public class StellarRefund
     public string Currency { get; set; } = "";
     public string Address { get; set; } = "";
 
+    // The public address of the wallet that paid the refund, and the id of the BTCPay user who sent it.
+    // Both are empty for refunds that were stored before this was kept.
+    public string From { get; set; } = "";
+    public string UserId { get; set; } = "";
+
     // Set when the customer gets another asset than the store sends, for example "at least 8.8663365 XLM".
     // Saved like that in every language, because the next person to open the page can have another one.
     public string Receives { get; set; } = "";

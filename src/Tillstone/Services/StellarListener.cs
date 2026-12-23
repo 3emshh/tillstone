@@ -52,6 +52,13 @@ public class StellarListener(
     private long reads;
     private DateTimeOffset nextResetCheck = DateTimeOffset.MinValue;
 
+    // Whether Horizon's latest ledger was too old at the last check, see CheckHorizonIsUpToDate.
+    private static readonly TimeSpan MaxLedgerAge = TimeSpan.FromMinutes(2);
+    private bool horizonIsBehind;
+    private DateTimeOffset nextLedgerAgeCheck = DateTimeOffset.MinValue;
+    private DateTimeOffset nextLedgerAgeWarning;
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     // What one round of polling keeps track of.
     private sealed class Round(StellarListenerState state)
     {
@@ -59,6 +66,7 @@ public class StellarListener(
         public bool Changed { get; set; }
         public int Requests { get; set; }
         public Task<StellarDotnetSdk.Responses.RootResponse> Root { get; set; }
+        public DateTimeOffset RootAskedAt { get; set; }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -163,6 +171,9 @@ public class StellarListener(
 
         // For an address that failed halfway through a page.
         await SaveChanges(round);
+        // After the payments, so a Horizon that does not answer this never delays them in this round.
+        if (known.Count > 0 && limited is null)
+            await CheckHorizonIsUpToDate(round, cancellationToken);
         return limited ?? PauseAfter(round.Requests);
     }
 
@@ -180,9 +191,44 @@ public class StellarListener(
         if (round.Root is null)
         {
             round.Requests++;
+            round.RootAskedAt = Clock.GetUtcNow();
             round.Root = server.RootAsync();
         }
         return round.Root;
+    }
+
+    // A Horizon that no longer gets new ledgers still answers, but without the new payments. Without this
+    // check that looks like a quiet day. Asked for at most once a minute.
+    private async Task CheckHorizonIsUpToDate(Round round, CancellationToken cancellationToken)
+    {
+        var now = Clock.GetUtcNow();
+        if (now < nextLedgerAgeCheck)
+            return;
+        nextLedgerAgeCheck = now.AddMinutes(1);
+        TimeSpan age;
+        try
+        {
+            var root = await GetRoot(round).WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            age = round.RootAskedAt - root.HistoryLatestLedgerClosedAt;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Says nothing about the age. When Horizon is down, reading the payments fails too, and that is logged.
+            return;
+        }
+
+        if (age <= MaxLedgerAge)
+        {
+            if (horizonIsBehind)
+                logger.LogInformation("Tillstone: Horizon's latest ledger is recent again");
+            horizonIsBehind = false;
+            return;
+        }
+        if (horizonIsBehind && now < nextLedgerAgeWarning)
+            return;
+        horizonIsBehind = true;
+        nextLedgerAgeWarning = now.AddMinutes(10);
+        logger.LogWarning("Tillstone: Horizon's latest ledger is {Minutes} minutes old, so Horizon is behind or the clock of this server is wrong. New payments can be missing until this is over", (int)age.TotalMinutes);
     }
 
     // Stellar testnet is reset now and then and starts again at ledger 1. The saved cursors then point
@@ -361,10 +407,12 @@ public class StellarListener(
         }
 
         // A payment the merchant linked to another invoice by hand stays there.
-        if (await recorder.Record(asset, invoice, incoming, linkedByHand: false) == StellarRecordResult.OnAnotherInvoice)
+        if (await recorder.Record(asset, invoice, incoming, linkedByUserId: null) == StellarRecordResult.OnAnotherInvoice)
             logger.LogInformation("Tillstone: the payment in transaction {TransactionHash} is already recorded on another invoice than its memo says",
                 incoming.TransactionHash);
     }
+
+    internal const string NulInMemo = "memo with a NUL character";
 
     // The memo to match on, or the reason why this payment cannot be matched to an invoice.
     internal static (string Memo, string Problem) ReadMemo(string memoType, string memoValue)
@@ -374,6 +422,9 @@ public class StellarListener(
         if (memoType != "text" && memoType != "id")
             return (null, $"memo type {memoType}");
         var memo = (memoValue ?? "").Trim();
+        // Postgres refuses this character. Looking such a memo up would fail every time and block the payments after it.
+        if (memo.Contains('\0'))
+            return (null, NulInMemo);
         return memo.Length == 0 ? (null, "no memo") : (memo, null);
     }
 

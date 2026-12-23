@@ -22,6 +22,14 @@ public class StellarSettingsViewModel
 
     public bool? AccountFound { get; set; }
     public bool AccountCheckFailed { get; set; }
+
+    // The user opened this page too often in a short time.
+    [BindNever]
+    public bool AccountCheckSkipped { get; set; }
+
+    // Why nothing was saved, when that is not about one of the fields.
+    [BindNever]
+    public string Error { get; set; }
 }
 
 public class StellarAssetSettings

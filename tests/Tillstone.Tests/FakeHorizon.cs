@@ -29,6 +29,9 @@ internal sealed class FakeHorizon : HttpMessageHandler
 
     public double SecondsPerLedger { get; set; } = 5;
 
+    // When the latest ledger closed, by the clock of the test.
+    public Func<DateTimeOffset> LatestLedgerClosedAt { get; set; } = () => DateTimeOffset.UtcNow;
+
     // Return a response to answer a request in another way, or null for the normal answer.
     public Func<Uri, HttpResponseMessage?> Intercept { get; set; } = _ => null;
 
@@ -92,7 +95,7 @@ internal sealed class FakeHorizon : HttpMessageHandler
         ["horizon_version"] = "test",
         ["core_version"] = "test",
         ["history_latest_ledger"] = LatestLedger,
-        ["history_latest_ledger_closed_at"] = "2026-12-22T15:01:00Z",
+        ["history_latest_ledger_closed_at"] = LatestLedgerClosedAt().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
         ["history_elder_ledger"] = ElderLedger,
         ["core_latest_ledger"] = LatestLedger,
         ["network_passphrase"] = "test",
