@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using BTCPayServer.Abstractions.Services;
 using BTCPayServer.Security;
+using BTCPayServer.Services;
 using Ganss.Xss;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -52,6 +53,8 @@ internal static class ViewRenderer
         services.AddHttpContextAccessor();
         services.AddSingleton<IAuthorizationService, AllowsEverything>();
         services.AddSingleton(StellarNetwork.Testnet);
+        services.AddSingleton(new TransactionLinkProviders([], null!));
+        services.AddSingleton(new DisplayFormatter(null!));
         services.Replace(ServiceDescriptor.Transient<IViewComponentHelper, NoViewComponents>());
         await using var app = builder.Build();
         app.MapControllers();

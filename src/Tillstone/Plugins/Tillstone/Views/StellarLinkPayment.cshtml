@@ -81,7 +81,7 @@
             <dt>@StringLocalizer["From"]</dt>
             <dd class="font-monospace text-break">@incoming.From</dd>
             <dt>Memo</dt>
-            <dd class="text-break">@(string.IsNullOrEmpty(incoming.Memo) ? StringLocalizer["none"].Value : StellarListener.Printable(incoming.Memo))</dd>
+            <dd class="text-break">@(string.IsNullOrWhiteSpace(incoming.Memo) ? StringLocalizer["none"].Value : StellarListener.Printable(incoming.Memo))</dd>
             <dt>@StringLocalizer["Transaction"]</dt>
             <dd class="text-break"><a class="font-monospace" href="@TransactionLinkProviders.GetTransactionLink(Model.Payment.Received.Asset.PaymentMethodId, incoming.TransactionHash)" rel="noreferrer noopener" target="_blank">@incoming.TransactionHash</a></dd>
             @if (Model.Target is null)
