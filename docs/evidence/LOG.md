@@ -181,3 +181,12 @@ Weekly record of what was built and measured. Most entries name the transaction,
 - A codespace was opened in the browser. The demo started after the folder was trusted and `bash demo/codespace.sh` was run by hand.
 - An XLM invoice of 8.6008384 XLM was paid there, transaction 5066900b4c219e7a1de7030dd46ab38f29d57fc6f3d115ccfbc71fcefc31bc31.
 - Not checked: whether the script also starts by itself.
+
+### 2026-12-23: the points from the threat model
+
+- Tested in Chrome on a temporary BTCPay Server 2.5.1 with the plugin, in English and Dutch, at 1280 and 390 pixels wide. The settings screen checked the account the first 10 times it was opened. After that it still opened and said that the account was not checked. Saving gave status 429, kept what was typed and changed nothing in the store.
+- A payment of 8.7005018 XLM with a wrong memo was linked by hand, and BTCPay marked the invoice Settled: transaction 2f2f59dba4047a7e38aaaf3a65be6a964b4dee7ec00e3e69beca383a38986951.
+- Of that payment, 1.5 XLM was refunded and the refund became Completed: transaction 7c85f06c55f5acaabc8b033da58bc69f1cdf9fea4b349f511e13e73256302065.
+- For both, the id of the BTCPay user was in the database and in the server log. The refund also had the public address of the wallet that paid it.
+- A test script signed these transactions, not the Varial extension.
+- The warning for a Horizon that is behind was only tested with a simulated Horizon.
