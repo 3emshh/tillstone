@@ -1,7 +1,7 @@
 # Builds the Tillstone plugin the way BTCPay's Plugin Builder does (dotnet publish, then
 # BTCPayServer.PluginPacker) and installs it into the official BTCPay Server 2.5.1 image.
 # For local demos and judging only.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.405-noble AS build
 WORKDIR /src
 COPY . .
 RUN dotnet publish src/Tillstone/Tillstone.csproj -c Release -o /out/publish \

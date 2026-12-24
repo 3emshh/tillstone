@@ -76,17 +76,68 @@ jobs:
         run: |
           docker compose -f demo/docker-compose.yml up -d
           timeout 180 bash -c 'until curl -fsS -o /dev/null http://localhost:14142/; do sleep 3; done'
+          docker compose -f demo/docker-compose.yml logs btcpayserver | grep "Running plugin Tillstone"
 
       - name: Log in to the GitHub container registry
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      # The tag with the commit hash stays the same image, latest moves on.
-      - name: Push the demo images under the commit hash and as latest
+      # Only under the commit hash. The job demo-latest moves latest, after the demo has started on arm64.
+      - name: Build the demo images for amd64 and arm64 and push them under the commit hash
+        run: |
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 -f demo/Dockerfile -t "ghcr.io/3emshh/tillstone-demo:$GITHUB_SHA" --push .
+          docker buildx build --platform linux/amd64,linux/arm64 -f demo/TestPayer.Dockerfile -t "ghcr.io/3emshh/tillstone-testpayer:$GITHUB_SHA" --push .
+
+  demo-arm64:
+    # Starts the pushed images on arm64, like a Mac with an Apple chip.
+    needs: demo-images
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the images of this commit
         run: |
           for name in tillstone-demo tillstone-testpayer; do
-            docker tag "ghcr.io/3emshh/$name:latest" "ghcr.io/3emshh/$name:$GITHUB_SHA"
-            docker push "ghcr.io/3emshh/$name:$GITHUB_SHA"
+            docker pull "ghcr.io/3emshh/$name:$GITHUB_SHA"
+            docker tag "ghcr.io/3emshh/$name:$GITHUB_SHA" "ghcr.io/3emshh/$name:latest"
           done
-          docker compose -f demo/docker-compose.yml --profile tools push btcpayserver testpayer
+
+      - name: Check that the demo starts
+        run: |
+          docker compose -f demo/docker-compose.yml up -d
+          timeout 180 bash -c 'until curl -fsS -o /dev/null http://localhost:14142/; do sleep 3; done'
+          docker compose -f demo/docker-compose.yml logs btcpayserver | grep "Running plugin Tillstone"
+
+      # Stellar testnet can be down for a while, so this step does not fail the job.
+      - name: Pay an invoice on testnet
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          docker compose -f demo/docker-compose.yml run --rm -T testpayer setup | tee setup.txt
+          invoice=$(grep -m1 -oP 'pay-invoice \K[A-Za-z0-9]+' setup.txt)
+          docker compose -f demo/docker-compose.yml run --rm -T testpayer pay-invoice "$invoice"
+
+  demo-latest:
+    # Everyone who tries the demo gets latest, so it only moves to images that started on amd64 and arm64.
+    needs: demo-arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Log in to the GitHub container registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Move latest to the images of this commit
+        run: |
+          for name in tillstone-demo tillstone-testpayer; do
+            docker buildx imagetools create -t "ghcr.io/3emshh/$name:latest" "ghcr.io/3emshh/$name:$GITHUB_SHA"
+          done

@@ -1,5 +1,6 @@
 # Local demo of Tillstone: BTCPay Server 2.5.1 with the Tillstone plugin, on Stellar testnet.
 # Not for production: the database accepts connections without a password.
+name: tillstone
 services:
   postgres:
     image: postgres:18.1
@@ -35,6 +36,8 @@ services:
       context: ..
       dockerfile: demo/TestPayer.Dockerfile
     profiles: ["tools"]
+    depends_on:
+      - btcpayserver
     environment:
       BTCPAY_URL: http://btcpayserver:49392
       DEMO_PUBLIC_URL: ${DEMO_PUBLIC_URL:-http://localhost:14142}
