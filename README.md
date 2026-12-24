@@ -103,8 +103,8 @@ XLM looks oddly priced on testnet because BTCPay uses the real market rate from 
 - [An XLM invoice paid with the Varial button](https://stellar.expert/explorer/testnet/tx/d82c9e870d21b0b79b1d7dbcc016f0286ce6bce194784f2f7cd844b851bf58dd) (8.9907927 XLM)
 - [A USDC invoice paid with the Varial button from a wallet without USDC](https://stellar.expert/explorer/testnet/tx/ac40f63f625f30e42164b49c9796f6f1309892d0ac0630f232fc5386171d0e46): the customer sent 0.4601507 XLM, the store received 1 USDC
 - [A payment without a memo, linked to its invoice by hand](https://stellar.expert/explorer/testnet/tx/d60818f9a2530d333e6518ed933d0e8de773c847ae11e5a90bec0eaa34d61b40) (9.022037 XLM)
-- [A refund to a customer without a USDC trustline](https://stellar.expert/explorer/testnet/tx/951ed5af327372e842b9b538f8f70cbb0363c8ef4a52f2fc16b5c250b1004a41): 1 USDC left the store's wallet, the customer received 9.0472822 XLM. A test script signed it, not the Varial extension.
 - [A refund signed with the Varial extension](https://stellar.expert/explorer/testnet/tx/daabc40290ac1058f29e245bf5ae365e550fd08b8290655e84d5a73128283823): 2 XLM of a payment of 9.02527 XLM went back to the customer
+- [A refund to a customer without a USDC trustline](https://stellar.expert/explorer/testnet/tx/951ed5af327372e842b9b538f8f70cbb0363c8ef4a52f2fc16b5c250b1004a41): 1 USDC left the store's wallet, the customer received 9.0472822 XLM. A test script signed it, not the Varial extension.
 - [An invoice of 5 EUR paid with exactly 5 EURC](https://stellar.expert/explorer/testnet/tx/e973d3374cfb8376f61ca998e99385ec4c95ee3578ce97e105ddbfab75768ebf), also signed by a test script
 
 The [evidence log](docs/evidence/LOG.md) has the other transactions, with what was measured and what was not.
