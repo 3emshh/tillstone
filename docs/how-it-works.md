@@ -87,7 +87,7 @@ A new address costs about three requests the first time. One of them is shared w
 | 100 | 301.5 s | 150 s |
 | 400 | 1201.5 s | 600 s |
 
-With 400 stores the first wait is longer than the 15 minutes an invoice is open by default. A payment is then still recorded, but as paid late.
+With 400 stores the first wait is longer than the 15 minutes an invoice is open by default. A payment is then recorded as paid late. If the invoice expired before the listener first saw a new address, the payment is not recorded and only shows on the page with payments without an invoice.
 
 With more than about 100 stores that have an open invoice at the same moment, you need your own Horizon server with a higher limit. That number is a choice based on the table: a customer would wait up to 5 minutes for the first payment to an address, and 2.5 minutes after that. Tillstone has no setting for it yet. You would have to change the address in `src/Tillstone/Payments/StellarNetwork.cs` and the pace in `PauseAfter` in `src/Tillstone/Services/StellarListener.cs`. Running with an own Horizon has not been tested.
 
@@ -165,15 +165,15 @@ export TESTS_POSTGRES="User ID=postgres;Include Error Detail=true;Host=127.0.0.1
 
 The tests make their own database and drop it at the end. Remove the server with `docker stop tillstone-tests`.
 
-On every push to main, GitHub Actions runs all tests and builds `Tillstone.btcpay` the same way BTCPay's Plugin Builder does it (`dotnet publish`, then `BTCPayServer.PluginPacker`). The file can be downloaded from the run's artifacts. After that it builds the demo images, checks that the demo starts, and publishes them as `latest` and under the commit hash. The demo runs the plugin inside the official `btcpayserver/btcpayserver:2.5.1` image.
+On every push to main, GitHub Actions runs all tests and builds `Tillstone.btcpay` the same way BTCPay's Plugin Builder does it (`dotnet publish`, then `BTCPayServer.PluginPacker`). The file can be downloaded from the run's artifacts. After that it builds the demo images for amd64 and arm64 and publishes them under the commit hash. It starts the demo on both and checks that the plugin is loaded. `latest` moves to the new images after that. The demo runs the plugin inside the official `btcpayserver/btcpayserver:2.5.1` image.
 
 ## Not done yet
 
 - A security review.
 - A real payment on mainnet. Mainnet was checked against mainnet Horizon (the settings screen and the listener), but no real money has gone through it yet.
-- A refund signed with the real Varial extension, and a refund on mainnet. Neither has been tested.
+- A refund in USDC or EURC signed with the real Varial extension, and a refund on mainnet. Neither has been tested.
 - Paying a EURC invoice with XLM, refunding EURC as XLM, and EURC with the real Varial extension. None of these has been tested with a real transaction.
-- Scanning the QR code with a mobile wallet has not been tested.
+- Scanning the QR code with a mobile wallet has not been tested. The Varial mobile app does not read this QR code (checked in its source code on 24 December 2026).
 - Recording payments made by a contract automatically, for example from a contract wallet. The money arrives, but the invoice stays open and nothing is logged until the merchant links the payment by hand.
 - Unlinking a payment. A payment that was linked to the wrong invoice stays there.
 - Showing everything that reaches an address. The page with payments that are on no invoice leaves out the XLM that created the account, account merges, claimable balances, and contract calls that Horizon reports as a mint instead of a transfer. It only reads the address in the store's settings now, not an address the store used before.
@@ -182,5 +182,5 @@ On every push to main, GitHub Actions runs all tests and builds `Tillstone.btcpa
 - Protection against paying a refund twice when Horizon's servers disagree. If one server is more than 5 minutes behind another, a refund that did arrive can show as failed. A merchant who then prepares and signs it again pays the customer twice. This was only seen with a simulated Horizon. When a refund shows as failed, look up its transaction before you make a new one.
 - A limit per user. The 3 addresses per round are counted per store, so someone who makes many stores on the same server can still slow the listener down.
 - A setting for your own Horizon server, see [Many stores on one server](#many-stores-on-one-server).
-- Reading payments through Stellar RPC (`getEvents`). Horizon is used for now.
+- Reading payments through Stellar RPC (`getEvents`). Horizon is used for now, and Stellar's docs say that it is [nearing end-of-life](https://developers.stellar.org/docs/data/apis).
 - Payouts, and other wallets (for example through Stellar Wallets Kit).

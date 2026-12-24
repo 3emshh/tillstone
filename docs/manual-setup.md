@@ -1,6 +1,6 @@
 # Set it up by hand
 
-The [README](../README.md#try-it) has the quick way: one `setup` command that does most of this for you. These are the same steps by hand, for an empty demo. Run all commands in the `tillstone` folder.
+The [README](../README.md#how-to-run) has the quick way: one `setup` command that does most of this for you. These are the same steps by hand, for an empty demo. Run all commands in the `tillstone` folder.
 
 - [Start the demo](#start-the-demo)
 - [Build the images yourself](#build-the-images-yourself)
@@ -20,7 +20,7 @@ cd tillstone
 docker compose -f demo/docker-compose.yml up -d
 ```
 
-This downloads ready-made images that GitHub Actions built from this repository. They are for x86-64 processors. If you downloaded them before, get the latest ones first:
+This downloads ready-made images that GitHub Actions built from this repository. They are for x86-64 and arm64. If you downloaded them before, get the latest ones first:
 
 ```sh
 docker compose -f demo/docker-compose.yml --profile tools pull
@@ -30,7 +30,7 @@ BTCPay Server needs some time after it starts. Then open http://localhost:14142.
 
 ## Build the images yourself
 
-Do this on another processor, or when you want to build everything yourself. The first build takes a few minutes.
+Do this when you want to build everything yourself, or on a processor without ready-made images. The first build takes a few minutes.
 
 ```sh
 git submodule update --init --recursive
@@ -38,7 +38,7 @@ docker compose -f demo/docker-compose.yml --profile tools build
 docker compose -f demo/docker-compose.yml up -d
 ```
 
-Only x86-64 has been tested.
+Building the images yourself has only been tested on x86-64.
 
 ## Create two testnet accounts
 
@@ -132,7 +132,7 @@ With this wallet you do not copy anything: it gets the address, the amount and t
 
 The button only shows when the extension is installed, so reload the checkout if it was already open. The wallet does not need any USDC: for a USDC invoice Tillstone then builds a payment that converts XLM on the way. For EURC that did not work on testnet on 22 December 2026, so there the wallet needs EURC itself.
 
-To refund a payment, the wallet needs the account you want to refund from. Open the invoice in BTCPay, click "Refund" in the table "Stellar payments", and then "Continue with Varial". A refund signed with the real extension has not been tested yet.
+To refund a payment, you need a wallet with enough of the currency you refund. Any account can pay the refund, also one that is not the store's, except the account that receives it. Open the invoice in BTCPay, click "Refund" in the table "Stellar payments", and then "Continue with Varial". A refund in XLM with the real extension was tested on 24 December 2026. Refunds in USDC and EURC with it have not been tested.
 
 ## Stop
 
@@ -145,3 +145,7 @@ The data of BTCPay and the testnet keys stay in Docker volumes, and `up -d` star
 ```sh
 docker compose -f demo/docker-compose.yml --profile tools down -v
 ```
+
+Stellar resets its testnet now and then. After a reset, delete the data with the command above and run `setup` again.
+
+If you started the demo before 24 December 2026, Docker still knows it as `demo`. Add `-p demo` after `docker compose` to stop or start that one.

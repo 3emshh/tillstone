@@ -190,3 +190,17 @@ Weekly record of what was built and measured. Most entries name the transaction,
 - For both, the id of the BTCPay user was in the database and in the server log. The refund also had the public address of the wallet that paid it.
 - A test script signed these transactions, not the Varial extension.
 - The warning for a Horizon that is behind was only tested with a simulated Horizon.
+
+### 2026-12-24: the demo on arm64 and with one command
+
+- Commit `54bac40`, GitHub Actions run https://github.com/3emshh/tillstone/actions/runs/51619382600. The demo images are now built for amd64 and arm64, and `testpayer setup` also starts the server.
+- On a Linux server with arm64 from GitHub the plugin loaded, and an invoice of 8.3318434 XLM was paid and settled: transaction b0792c0ed0a5817be71eb84a0af488b03b71ed96601d29da57effb90d74a331c.
+- From a fresh clone on a Windows PC with x86-64, `setup` took 32 seconds, with the images already downloaded. Paying the XLM invoice took 11 seconds, transaction 15fa2ef144fb6f377d0193fefcbb0b08f55a7bc308f80037ed879512c6fa46b7. Paying the USDC invoice took 10 seconds, transaction 29ca8308a39cafd66a91408cb94426cb1bc83505c62b221fd3becb23a249bd11.
+- Downloading the images took 8 seconds, but a part of them can already have been on the PC.
+- Not tested: a real Mac, and a USDC payment on arm64.
+
+### 2026-12-24: a refund with the real Varial extension
+
+- Tested in Chrome, with the demo on localhost:14142. Invoice 7xH5xnU4STRKUZ4vdJtAq4 had been paid with 9.02527 XLM.
+- Of that payment, 2 XLM was refunded at 16:17:39 UTC and signed with the real Varial extension: transaction daabc40290ac1058f29e245bf5ae365e550fd08b8290655e84d5a73128283823. The refund page showed "completed".
+- The refund came from another wallet than the account of the store.
