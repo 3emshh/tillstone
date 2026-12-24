@@ -8,11 +8,11 @@ Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org), the self-ho
 
 ## Who it is for
 
-Tillstone is for shops and organisations that run their own BTCPay Server and want to be paid in XLM, USDC or EURC without a payment company in between. Shops like that already take stablecoins on other networks: [QDE](https://qde.com/features/crypto-payments/), a hosting company, takes USDT through its own BTCPay Server. It can also suit shops outside the United States and Singapore that had to leave [Coinbase Commerce](https://help.coinbase.com/transitioning-from-coinbase-commerce-to-coinbase-business) by 31 March 2026. No shop uses Tillstone yet. QDE and Coinbase have nothing to do with this project.
+Tillstone is for shops and organisations that run their own BTCPay Server and want to be paid in XLM, USDC or EURC without a payment company in between. Shops like that already take stablecoins on other networks: [QDE](https://qde.com/features/crypto-payments/), a hosting company, takes USDT through its own BTCPay Server. It can also suit shops outside the United States and Singapore that had to leave [Coinbase Commerce](https://help.coinbase.com/en/transitioning-from-coinbase-commerce-to-coinbase-business) by 31 March 2026. No shop uses Tillstone yet. QDE and Coinbase have nothing to do with this project.
 
 ## What is new
 
-Stellar checkouts already exist, and a few let a customer pay in XLM while the shop receives USDC. Tillstone does this inside BTCPay Server, next to Bitcoin, with no key on the server. A search on GitHub and in BTCPay's [public plugin list](https://plugin-builder.btcpayserver.org/public/plugins) on 24 December 2026 found no other plugin that takes Stellar payments straight into the shop's own Stellar account.
+Stellar checkouts already exist, and a few let a customer pay in XLM while the shop receives USDC. Tillstone does this inside BTCPay Server, next to Bitcoin, and never keeps a Stellar key on the server. A search on GitHub and in BTCPay's [public plugin list](https://plugin-builder.btcpayserver.org/public/plugins) on 24 December 2026 found no other plugin that takes Stellar payments straight into the shop's own Stellar account.
 
 <p>
   <img src="docs/images/checkout.png" width="200" alt="Checkout of an invoice of 1 USDC with a choice of XLM, EURC or USDC, a QR code, and the address, memo and amount, each with a copy button">
@@ -43,7 +43,7 @@ cd tillstone
 docker compose -f demo/docker-compose.yml run --rm testpayer setup
 ```
 
-The last command downloads the images, starts BTCPay Server and waits for it. Then it creates a login, a store, two funded testnet accounts and two invoices of 1 USD. It prints the login, a checkout link for each invoice and the command that pays it. If Friendbot or Horizon refuses a request, run the same command again.
+The last command downloads the images if you do not have them yet, starts BTCPay Server and waits for it. Then it creates a login, a store, two funded testnet accounts and two invoices of 1 USD. It prints the login, a checkout link for each invoice and the command that pays it. If Friendbot or Horizon refuses a request, run the same command again.
 
 Open a link and run its command. The checkout changes to paid a few seconds later. The first invoice is paid in XLM. The second one asks for USDC and is paid by a customer who only has XLM.
 
@@ -64,7 +64,7 @@ docker compose -f demo/docker-compose.yml run --rm testpayer pay customer <addre
 
 The payment appears under Wallets > Payments without an invoice. Click "Link to an invoice", choose the invoice and confirm. BTCPay then marks the invoice as settled.
 
-**Open the refund page.** Open a paid invoice under Invoices and click "Refund" in the table "Stellar payments". You can look at the page without a wallet. To finish a refund you need the [Varial browser wallet](docs/manual-setup.md#pay-with-the-varial-browser-wallet) on Test Net, with enough of the currency you refund. It does not have to be the store's account, but it cannot be the account that receives the refund.
+**Open the refund page.** Open a paid invoice under Invoices and click "Refund" in the table "Stellar payments". You can look at the page without a wallet. To finish a refund you need the [Varial browser wallet](docs/manual-setup.md#pay-with-the-varial-browser-wallet) on Test Net, with enough of the currency you refund and a little XLM for the network fee. It does not have to be the store's account, but it cannot be the account that receives the refund.
 
 **Turn on EURC.** The store's account needs a trustline first:
 
@@ -139,7 +139,7 @@ dotnet test --project tests/Tillstone.Tests/Tillstone.Tests.csproj
 
 Tests that need a database are skipped unless `TESTS_POSTGRES` is set, see [Tests and builds](docs/how-it-works.md#tests-and-builds).
 
-To read the code, start with `StellarListener.cs`, which finds payments, then `StellarPaymentRecorder.cs`, which records them in BTCPay, and `StellarRefundService.cs`, which prepares refunds. They are in `src/Tillstone/Services`.
+To read the code, start with `StellarListener.cs`, which finds payments, then `StellarPaymentRecorder.cs`, which records them in BTCPay, and `StellarRefundService.cs`, which prepares, sends and records refunds. They are in `src/Tillstone/Services`.
 
 ## License
 

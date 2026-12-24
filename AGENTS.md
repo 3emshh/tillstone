@@ -12,7 +12,7 @@ cd tillstone
 docker compose -f demo/docker-compose.yml run --rm testpayer setup
 ```
 
-The last command downloads the images, starts BTCPay Server on http://localhost:14142 and prints "The demo is ready", a login, two checkout links and the commands that pay them. If Friendbot or Horizon refuses a request, run the same command again.
+The last command downloads the images if you do not have them yet, starts BTCPay Server on http://localhost:14142 and prints "The demo is ready", a login, two checkout links and the commands that pay them. If Friendbot or Horizon refuses a request, run the same command again.
 
 Pay both invoices with the ids from that output:
 
