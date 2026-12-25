@@ -12,6 +12,6 @@
     }
   },
   "postCreateCommand": "docker compose -f demo/docker-compose.yml --profile tools pull",
-  "postStartCommand": "docker compose -f demo/docker-compose.yml up -d",
+  "postStartCommand": "flock /tmp/tillstone-demo.lock docker compose -f demo/docker-compose.yml up -d",
   "postAttachCommand": "bash demo/codespace.sh"
 }
