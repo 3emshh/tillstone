@@ -2,7 +2,9 @@
 
 [![Build and test](https://github.com/3emshh/tillstone/actions/workflows/build.yml/badge.svg)](https://github.com/3emshh/tillstone/actions/workflows/build.yml)
 
-Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org), the self-hosted payment server. It lets a store accept XLM, USDC and EURC on the Stellar network, straight into its own Stellar account. A customer who only has XLM can pay a USDC invoice: Stellar converts it in the same payment, and the store receives the exact USDC amount. Tillstone never asks for a secret key and never holds funds.
+Tillstone is a plugin for [BTCPay Server](https://btcpayserver.org), the self-hosted payment server. It lets a store accept XLM, USDC and EURC on the Stellar network, straight into its own Stellar account. A customer who only has XLM can pay a USDC invoice: Stellar converts it in the same payment, and the store receives the exact USDC amount. Tillstone never asks for a secret key and never holds funds. 
+
+**[Watch the demo video](https://youtu.be/e4AZI2-8CuM)** (99 seconds, on testnet): a payment, a payment without a memo, and a refund.
 
 > **Status:** hackathon build for Stellar Hacks: Full Orbit (December 2026). Real payments have only been tested on Stellar **testnet**. On a BTCPay Server that runs on mainnet, Tillstone uses Stellar mainnet and real money, but it has not had a security review yet. Do not use it with real money yet.
 
